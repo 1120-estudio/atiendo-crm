@@ -90,6 +90,7 @@ export interface ZernioInboundMessage {
   /** Conta conectada que recebeu — casa com `channel_sessions.zernio_account_id`. */
   accountId: string | null;
   text: string | null;
+  quotedExternalId?: string;
   attachments: ZernioAttachment[];
   sentAt: string | null;
   identity: ZernioIdentity;
@@ -246,6 +247,9 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     .filter((a) => a.url.length > 0);
 
   const saida = str(m.direction) === "outgoing";
+  const metadata = obj(p.metadata);
+  const quotedExternalId = str(metadata?.quotedMessageId)
+    ?? str(obj(metadata?.quotedMessage)?.platformMessageId);
 
   return {
     direction: saida ? "outbound" : "inbound",
@@ -257,6 +261,7 @@ export function parseZernioInbound(payload: unknown): ZernioInboundMessage | nul
     externalId,
     accountId: str(obj(p.account)?.id) ?? str(obj(p.account)?.accountId) ?? str(p.accountId),
     text: str(m.text),
+    ...(!deStatus && quotedExternalId && quotedExternalId !== externalId ? { quotedExternalId } : {}),
     attachments,
     sentAt: str(m.sentAt),
     // ─── De quem é o CONTATO, e por que depende da direção ─────────────────
@@ -297,7 +302,7 @@ function participanteDaConversa(c: Bruto | null): Bruto | null {
   if (!c) return null;
   const id = str(c.participantId);
   if (!id) return null;
-  // O provider entrega o telefone SEM `+` neste campo (medido: `595985321822`).
+  // O provider entrega o telefone SEM `+` neste campo (medido: `NUMERO_DO_CLIENTE`).
   // Normalizar aqui mantém a âncora idêntica à do caminho de entrada — sem
   // isso o MESMO cliente viraria dois contatos, um por direção.
   const digitos = id.replace(/\D/g, "");

@@ -38,6 +38,7 @@ it('pedido com SKU sem produto_codigo prepara e envia imagem, não só a frase d
   expect(enviarFoto).toHaveBeenCalledExactlyOnceWith({
     storagePath: `${org}/${conv}/catalogo-11111111-2222-4333-8444-555555555555.jpg`,
     mime: 'image/jpeg',
+    catalogProductCode: 'SF777',
   }, '');
 });
 

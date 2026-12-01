@@ -65,7 +65,7 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
     const resultado = await prepararFotosDoProduto(db, copiar, {
       tenantId: ORG, conversationId: CONVERSA, codigo: "SF777", ...pedido,
     });
-    expect(resultado.ok && resultado.fotos).toEqual([{ storagePath: destino, mime: "image/jpeg" }]);
+    expect(resultado.ok && resultado.fotos).toEqual([{ storagePath: destino, mime: "image/jpeg", catalogProductCode: "SF777" }]);
     expect(query).toHaveBeenCalledTimes(1);
     expect(copiar).toHaveBeenCalledOnce();
   });
@@ -102,8 +102,8 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
       ok: true,
       tinha: 2,
       fotos: [
-        { storagePath: `${ORG}/${CONVERSA}/catalogo-11111111-2222-4333-8444-555555555555.jpg`, mime: "image/jpeg" },
-        { storagePath: `${ORG}/${CONVERSA}/catalogo-66666666-7777-4888-8999-000000000000.png`, mime: "image/png" },
+        { storagePath: `${ORG}/${CONVERSA}/catalogo-11111111-2222-4333-8444-555555555555.jpg`, mime: "image/jpeg", catalogProductCode: "IP15" },
+        { storagePath: `${ORG}/${CONVERSA}/catalogo-66666666-7777-4888-8999-000000000000.png`, mime: "image/png", catalogProductCode: "IP15" },
       ],
     });
   });
@@ -125,7 +125,7 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
       tenantId: ORG, conversationId: CONVERSA, codigo: "SF340",
     });
 
-    expect(r).toEqual({ ok: true, tinha: 1, fotos: [{ storagePath: destino, mime: "image/jpeg" }] });
+    expect(r).toEqual({ ok: true, tinha: 1, fotos: [{ storagePath: destino, mime: "image/jpeg", catalogProductCode: "SF340" }] });
     expect(download).toHaveBeenCalledExactlyOnceWith(origem);
     expect(storageFrom).toHaveBeenCalledWith("whatsapp-media");
     const [path, bytes, options] = upload.mock.calls[0]!;
@@ -150,7 +150,7 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
     expect(copiar).not.toHaveBeenCalled();
 
     expect(await prepararFotosDoProduto(db, copiar, { ...entrada, reenviar: true })).toEqual({
-      ok: true, tinha: 1, fotos: [{ storagePath: atual, mime: "image/jpeg" }],
+      ok: true, tinha: 1, fotos: [{ storagePath: atual, mime: "image/jpeg", catalogProductCode: "SF340" }],
     });
   });
 
@@ -303,6 +303,14 @@ describe("corpoDoEnvio — a foto chega ao handler como imagem da conversa", () 
       body: "legenda",
       metadata: { idempotency_key: "k" },
     });
+  });
+
+  it("guarda o código do catálogo na mensagem física da foto", () => {
+    const corpo = corpoDoEnvio({
+      ...base, body: "",
+      media: { storagePath: "foto.jpg", mime: "image/jpeg", catalogProductCode: "SF340" },
+    }, "k");
+    expect(corpo.metadata).toEqual({ idempotency_key: "k", catalog_product_code: "SF340" });
   });
 
   it("foto sem legenda vai SEM body — o schema do envio recusa corpo vazio", () => {

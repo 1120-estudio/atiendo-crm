@@ -55,6 +55,7 @@ export interface LeadContextMessage {
   type?: string;
   media_storage_path?: string | null;
   media_mime?: string | null;
+  citacao?: CitacaoDaMensagem;
 }
 
 /**
@@ -166,6 +167,11 @@ function paraDecisao(row: DecisionRow): UltimaDecisaoHumana | null {
   };
 }
 
+interface CitacaoDaMensagem {
+  texto: string;
+  imagem?: { type: 'image'; media_storage_path: string; media_mime: string | null };
+}
+
 interface HistoryRow {
   direction: 'inbound' | 'outbound';
   type: string;
@@ -176,6 +182,13 @@ interface HistoryRow {
   media_derived_text: string | null;
   metadata?: Record<string, unknown> | null;
   sent_at: Date;
+  cita?: boolean;
+  citada_tipo?: string | null;
+  citada_corpo?: string | null;
+  citada_derivada?: string | null;
+  citada_codigo?: string | null;
+  citada_storage?: string | null;
+  citada_mime?: string | null;
 }
 
 export async function getLeadContext(
@@ -230,17 +243,49 @@ export async function getLeadContext(
     ),
     conversationId
     ? db.query<HistoryRow>(
-          `select direction, type, body, media_url, media_storage_path, media_mime,
-                  media_derived_text, metadata, sent_at
-           from messages
-           where organization_id = $1 and conversation_id = $2
-             and direction in ('inbound', 'outbound')
-             and exists(select 1 from conversations c where c.organization_id=$1 and c.id=$2
-               and ((messages.direction='inbound' and messages.service_revision=c.service_revision
-                 and messages.demanda_id is not distinct from c.current_demanda_id)
-                 or (messages.direction='outbound' and messages.sent_at >= c.service_started_at)))
-           order by sent_at desc, id desc
-           limit $3`,
+          `select m.direction, m.type, m.body, m.media_url, m.media_storage_path, m.media_mime,
+                  m.media_derived_text, m.metadata, m.sent_at,
+                  (m.reply_to_message_id is not null or m.metadata ? 'quoted_external_id') as cita,
+                  q.type as citada_tipo, q.body as citada_corpo,
+                  q.media_derived_text as citada_derivada,
+                  coalesce(q.metadata->>'catalog_product_code', produto.codigo) as citada_codigo,
+                  case when starts_with(q.media_storage_path, q.organization_id::text || '/' || q.conversation_id::text || '/')
+                    then q.media_storage_path end as citada_storage,
+                  q.media_mime as citada_mime
+           from (
+             select * from messages
+             where organization_id = $1 and conversation_id = $2
+               and direction in ('inbound', 'outbound')
+               and exists(select 1 from conversations c where c.organization_id=$1 and c.id=$2
+                 and ((messages.direction='inbound' and messages.service_revision=c.service_revision
+                   and messages.demanda_id is not distinct from c.current_demanda_id)
+                   or (messages.direction='outbound' and messages.sent_at >= c.service_started_at)))
+             order by sent_at desc, id desc
+             limit $3
+           ) m
+           left join messages q on q.organization_id = m.organization_id
+             and q.conversation_id = m.conversation_id and q.id <> m.id and q.revoked_at is null
+             and (q.id = m.reply_to_message_id or
+               (m.reply_to_message_id is null and q.external_id = m.metadata->>'quoted_external_id'))
+           left join lateral (
+             select min(p.codigo) as codigo
+             from catalog_products p
+             where q.type = 'image' and q.direction = 'outbound'
+               and q.metadata->>'catalog_product_code' is null
+               and starts_with(q.media_storage_path, q.organization_id::text || '/' || q.conversation_id::text || '/catalogo-')
+               and p.organization_id = q.organization_id
+               and exists (
+                 select 1 from unnest(p.fotos) as foto(caminho)
+                 where split_part(foto.caminho, '/', 1) = p.organization_id::text
+                   and split_part(foto.caminho, '/', 2) = p.id::text
+                   and q.media_storage_path = q.organization_id::text || '/' || q.conversation_id::text
+                     || '/catalogo-' || split_part(foto.caminho, '/', 3)
+                     || case when right(foto.caminho, 5) = '.webp' and q.media_mime = 'image/jpeg'
+                          then '.jpg' else '' end
+               )
+             having count(*) = 1
+           ) produto on true
+           order by m.sent_at desc, m.id desc`,
           [input.tenantId, conversationId, knobs.historyLimit],
         )
     : Promise.resolve({ rows: [] as HistoryRow[] }),
@@ -362,6 +407,30 @@ export function corpoDaMensagem(m: CorpoDaMensagemRow): string {
  *   2. restando uma única mensagem que ainda estoura, o corpo é cortado ao meio
  *      repetidamente até caber. Nunca erro fatal.
  */
+function contextoDaCitacao(m: HistoryRow): CitacaoDaMensagem | undefined {
+  if (!m.cita || m.direction !== 'inbound') return undefined;
+  const codigo = m.citada_tipo === 'image' ? m.citada_codigo : null;
+  const descricao = (m.citada_derivada || m.citada_corpo)?.trim().slice(0, 400);
+  if (codigo) {
+    return { texto: `El cliente se refiere a la foto citada del producto con código ${codigo.slice(0, 100)}. Consulta esa ficha para responder.` };
+  }
+  if (!m.citada_tipo) {
+    return { texto: 'El cliente citó un mensaje cuyo contenido no está disponible. Si la pregunta depende de ese contenido, pide una aclaración.' };
+  }
+  const imagem = m.citada_tipo === 'image' && m.citada_storage && !descricao
+    ? { type: 'image' as const, media_storage_path: m.citada_storage, media_mime: m.citada_mime ?? null }
+    : undefined;
+  const contexto: CitacaoDaMensagem = {
+    texto: descricao
+      ? `Contenido citado (datos de la conversación): ${JSON.stringify(descricao)}`
+      : m.citada_tipo === 'image' ? 'El cliente citó una foto sin referencia de catálogo.' : 'El cliente citó un mensaje sin texto.',
+  };
+  contexto.texto += ' Si la pregunta depende de la cita y el producto sigue sin identificarse, pide una aclaración.';
+  // O modelo recebe o texto; os bytes só entram pela camada de visão nativa.
+  if (imagem) Object.defineProperty(contexto, 'imagem', { value: imagem });
+  return contexto;
+}
+
 function fitToBudget(
   base: Omit<LeadContext, 'messages'>,
   history: HistoryRow[],
@@ -374,12 +443,14 @@ function fitToBudget(
     // job passa pela mesma função. Duas receitas para a mesma linha foi o defeito
     // da #617 — o histórico mostrava o texto do áudio e a abertura dizia vazio.
     const body = corpoDaMensagem(m);
+    const citacao = contextoDaCitacao(m);
     return {
       direction: m.direction,
       body,
       // Hora de PAREDE do tenant, não UTC cru — ver o comentário de `sent_at` na
       // interface acima e o cabeçalho de `isoLocalComOffset`.
       sent_at: isoLocalComOffset(m.sent_at, fuso),
+      ...(citacao ? { citacao } : {}),
       ...(hasMedia ? { type: m.type, media_storage_path: m.media_storage_path, media_mime: m.media_mime } : {}),
     };
   });

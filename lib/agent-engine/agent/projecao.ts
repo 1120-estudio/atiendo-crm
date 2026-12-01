@@ -59,6 +59,7 @@ export interface MensagemProjetada {
   quando: string;
   /** marcador legível quando houve mídia ("[imagem]"); nunca o caminho dela. */
   anexo?: string;
+  mensaje_citado?: string;
 }
 
 /** O contexto como o Conversador o lê. Tudo o que não está aqui, ele não vê. */
@@ -113,6 +114,7 @@ export function projetarContexto(ctx: LeadContext): ContextoProjetado {
         // pelo gate de saída quando foi enviada.
         texto: m.body,
         quando: m.sent_at,
+        ...(m.citacao ? { mensaje_citado: m.citacao.texto } : {}),
       };
       // O caminho de storage é endereço interno; o TIPO é informação útil ("ela
       // mandou uma imagem"). Fica o segundo, sai o primeiro.

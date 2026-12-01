@@ -150,8 +150,8 @@ export async function ingestZernioInbound(
   // MESMA pessoa — ele acabou de dizer isso. Perguntar de novo "quem é?" pela
   // âncora abre espaço para divergência, e ela apareceu em produção:
   //
-  //   contato A: phone:+595982857447        ← criado pelo evento de SAÍDA
-  //   contato B: lid:PY.1383674957068636    ← criado pelo evento de ENTRADA
+  //   contato A: phone:+NUMERO_DO_CLIENTE        ← criado pelo evento de SAÍDA
+  //   contato B: lid:PY.ID_DO_CLIENTE    ← criado pelo evento de ENTRADA
   //
   // Mesma pessoa, dois contatos, duas conversas — porque a entrada traz o BSUID
   // (âncora preferida) e a saída só traz o telefone do participante. Resolver
@@ -582,6 +582,19 @@ async function insertMessage(
   }
   const urlDaImagemDoAnuncio = !temAnexo && !msg.location ? referenciaDeAnuncio?.imagenUrl : null;
 
+  let replyToMessageId: string | undefined;
+  if (msg.quotedExternalId) {
+    const { data: citada, error } = await admin.from("messages")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("conversation_id", input.conversationId)
+      .eq("external_id", msg.quotedExternalId)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (error) throw new Error("zernio_quote_lookup_failed");
+    replyToMessageId = citada?.id;
+  }
+
   const { data, error } = await admin
     .from("messages")
     .insert({
@@ -631,20 +644,14 @@ async function insertMessage(
       ...(temAnexo && primeiro?.url
         ? { media_url: primeiro.url, media_mime: mimeDoAnexo(primeiro) }
         : urlDaImagemDoAnuncio ? { media_url: urlDaImagemDoAnuncio, media_mime: "image/jpeg" } : {}),
-      metadata: temAnexo
-        ? {
-            provider_attachments: msg.attachments,
-            ...(urlDaImagemDoAnuncio ? { ad_referral_media: true } : {}),
-            ...(referenciaDeAnuncio ? { ad_referral: referenciaDeAnuncio } : {}),
-          }
-        : msg.location
-          ? {
-              location: msg.location,
-              ...(referenciaDeAnuncio ? { ad_referral: referenciaDeAnuncio } : {}),
-            }
-          : referenciaDeAnuncio
-            ? { ad_referral: referenciaDeAnuncio, ...(urlDaImagemDoAnuncio ? { ad_referral_media: true } : {}) }
-            : {},
+      ...(replyToMessageId ? { reply_to_message_id: replyToMessageId } : {}),
+      metadata: {
+        ...(temAnexo ? { provider_attachments: msg.attachments } : {}),
+        ...(!temAnexo && msg.location ? { location: msg.location } : {}),
+        ...(referenciaDeAnuncio ? { ad_referral: referenciaDeAnuncio } : {}),
+        ...(urlDaImagemDoAnuncio ? { ad_referral_media: true } : {}),
+        ...(msg.quotedExternalId ? { quoted_external_id: msg.quotedExternalId } : {}),
+      },
       ...(msg.sentAt ? { sent_at: msg.sentAt } : {}),
     })
     .select("id")

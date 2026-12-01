@@ -55,6 +55,20 @@ describe("buildNativeMediaParts", () => {
     const parts = await buildNativeMediaParts({ messages: [imgMsg, textMsg], provider: "anthropic", model: "claude", multimodalInput: true, admin: signer() as never });
     expect(parts).toEqual([]);
   });
+  it("anexa a foto explicitamente citada, mesmo após uma pergunta complementar", async () => {
+    const citacao = {
+      texto: "El cliente citó una foto sin referencia de catálogo.",
+      imagem: { type: "image" as const, media_storage_path: "org/conv/primeira.jpg", media_mime: "image/jpeg" },
+    };
+    const outraFoto = { ...imgMsg, direction: "outbound" as const, media_storage_path: "org/conv/segunda.jpg" };
+    const parts = await buildNativeMediaParts({
+      messages: [outraFoto, { ...textMsg, citacao }, { ...textMsg, body: "Trae juegos?" }],
+      provider: "anthropic", model: "claude-sonnet-4-6", multimodalInput: true, admin: signer() as never,
+    });
+    expect(parts).toHaveLength(1);
+    expect(parts[0]?.data.toString()).toBe("org/conv/primeira.jpg");
+  });
+
   it("falha de download → [] sem lançar (derivado cobre)", async () => {
     await expect(
       buildNativeMediaParts({ messages: [imgMsg], provider: "anthropic", model: "claude", multimodalInput: true, admin: signer(false) as never }),
