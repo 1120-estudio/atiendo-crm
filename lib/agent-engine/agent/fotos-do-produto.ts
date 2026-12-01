@@ -33,6 +33,7 @@ export interface FotoParaEnvio {
   /** caminho em `whatsapp-media`, dentro da pasta da conversa */
   storagePath: string;
   mime: string;
+  catalogProductCode?: string;
 }
 
 /** Copia do catálogo para a conversa. `true` = o arquivo está no destino. */
@@ -184,7 +185,7 @@ export async function prepararFotosDoProduto(
   const fotos: FotoParaEnvio[] = [];
   for (const { origem, atual } of destinos) {
     if (enviadas.has(atual)) continue;
-    if (await copiar(origem, atual)) fotos.push({ storagePath: atual, mime: mimeDaFoto(atual) });
+    if (await copiar(origem, atual)) fotos.push({ storagePath: atual, mime: mimeDaFoto(atual), catalogProductCode: input.codigo.trim() });
   }
   return {
     ok: true, fotos, tinha: deste.length - enviadas.size,

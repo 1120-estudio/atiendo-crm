@@ -68,13 +68,15 @@ export async function buildNativeMediaParts(args: BuildNativeMediaPartsArgs): Pr
   if (!caps.image && !caps.pdf) return [];
 
   const maxItems = args.maxItems ?? 1;
-  // Gate é "o turno atual tem mídia", não "existe mídia recente no histórico" — senão
-  // uma imagem enviada 3 mensagens atrás seria re-anexada (e re-cobrada da visão) em
-  // todo turno de texto seguinte. Acha a última inbound (qualquer tipo); só vira
-  // candidata se ELA MESMA carrega mídia. WhatsApp = 1 mídia/msg, então isso já é
-  // no máximo 1 item — maxItems fica só como teto declarado na assinatura.
-  const latestInbound = [...args.messages].reverse().find((m) => m.direction === "inbound");
-  const candidates = latestInbound?.media_storage_path ? [latestInbound].slice(0, maxItems) : [];
+  const recentes = [...args.messages].reverse();
+  const latestInbound = recentes.find((m) => m.direction === "inbound");
+  const ultimaSaida = recentes.findIndex((m) => m.direction === "outbound");
+  const pendentes = ultimaSaida < 0 ? recentes : recentes.slice(0, ultimaSaida);
+  // Uma pergunta complementar da mesma rajada pode vir depois da citação.
+  // Quando há outra citação mais recente, ela determina a referência do turno.
+  const citacao = pendentes.find((m) => m.citacao)?.citacao;
+  const candidata = latestInbound?.media_storage_path ? latestInbound : citacao?.imagem;
+  const candidates = candidata ? [candidata].slice(0, maxItems) : [];
 
   const parts: NativeMediaPart[] = [];
   // ponytail: esta camada é aprimoramento, não caminho crítico — o derivado textual

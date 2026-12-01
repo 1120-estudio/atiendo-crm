@@ -35,6 +35,7 @@ let rpcResposta: Record<string, unknown> = {
   fn_upsert_wa_contact: "contact-1",
   fn_upsert_wa_conversation: "conv-1",
 };
+let mensagensCitaveis: Record<string, unknown>[] = [];
 let insertErro: { code?: string; message: string } | null = null;
 /** Conversa que o provider já associou a esta thread — o caminho curto. */
 let conversaExistente: { id: string; contact_id: string } | null = null;
@@ -42,6 +43,7 @@ let conversaExistente: { id: string; contact_id: string } | null = null;
 /** Imita o builder do PostgREST: encadeável, resolve no `maybeSingle`. */
 function chain(tabela: string, op: string, payload?: unknown): Record<string, unknown> {
   let casa = true;
+  let citaveis = mensagensCitaveis;
   const proxy: Record<string, unknown> = new Proxy(
     {},
     {
@@ -52,6 +54,9 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
           // que impede o dublê de responder a pergunta errada.
           if (tabela === "conversations" && op === "select") {
             return async () => ({ data: conversaExistente, error: null });
+          }
+          if (tabela === "messages" && op === "select") {
+            return async () => ({ data: citaveis[0] ?? null, error: null });
           }
           if (tabela === "contacts" && op === "select") {
             return async () => ({ data: null, error: null });
@@ -77,6 +82,9 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
         return (...args: unknown[]) => {
           if (prop === "eq" || prop === "neq") {
             const [coluna, valor] = args as [string, unknown];
+            if (tabela === "messages" && op === "select" && prop === "eq") {
+              citaveis = citaveis.filter((m) => m[coluna] === valor);
+            }
             const atual = tabela === "conversations" ? linhaConversa[coluna] : undefined;
             if (coluna === "provider_conversation_id") {
               // A semântica de SQL, não a intuição: comparação com NULL é NULL,
@@ -84,6 +92,9 @@ function chain(tabela: string, op: string, payload?: unknown): Record<string, un
               if (atual === null || atual === undefined) casa = false;
               else if (prop === "eq" ? atual !== valor : atual === valor) casa = false;
             }
+          }
+          if (tabela === "messages" && op === "select" && prop === "is") {
+            citaveis = citaveis.filter((m) => m[String(args[0])] === args[1]);
           }
           if (["update", "eq", "neq", "not", "is"].includes(String(prop))) {
             ops.push({ tabela, op: `${op}.${String(prop)}`, payload: args[0] });
@@ -127,13 +138,13 @@ const evento = (msg: Record<string, unknown> = {}) => ({
   account: { id: "acc_1" },
   message: {
     id: "m_1",
-    conversationId: "6a76a2dc4b8fe115e5f6c300",
+    conversationId: "conversa-teste-1",
     platform: "whatsapp",
     platformMessageId: "wamid.ABC",
     direction: "incoming",
     text: "hola",
     attachments: [],
-    sender: { phoneNumber: "+595991733685", name: "Marcelo" },
+    sender: { phoneNumber: "+12025550100", name: "Marcelo" },
     sentAt: "2026-08-08T01:00:00.000Z",
     ...msg,
   },
@@ -146,14 +157,15 @@ beforeEach(() => {
   linhaConversa = { provider_conversation_id: null };
   conversaExistente = null;
   insertErro = null;
+  mensagensCitaveis = [];
   rpcResposta = { fn_upsert_wa_contact: "contact-1", fn_upsert_wa_conversation: "conv-1" };
 });
 
 describe("identidade → wa_identity", () => {
   it("telefone vira phone:, o mesmo vocabulário do canal por QR", () => {
     expect(
-      waIdentityFrom({ phone: "+595991733685", bsuid: null, username: null, displayName: null, anchor: { kind: "phone", value: "+595991733685" } }),
-    ).toBe("phone:+595991733685");
+      waIdentityFrom({ phone: "+12025550100", bsuid: null, username: null, displayName: null, anchor: { kind: "phone", value: "+12025550100" } }),
+    ).toBe("phone:+12025550100");
   });
 
   it("BSUID vira lid: — mesma NATUREZA de id, então é o MESMO contato nos dois canais", () => {
@@ -171,12 +183,40 @@ describe("identidade → wa_identity", () => {
 });
 
 describe("o que a ingestão GRAVA", () => {
+  it("liga a resposta à foto citada no metadata raiz, dentro da mesma conversa", async () => {
+    mensagensCitaveis = [
+      { id: "outra-org", organization_id: "org-2", conversation_id: "conv-1", external_id: "wamid.foto", revoked_at: null },
+      { id: "outra-conversa", organization_id: "org-1", conversation_id: "conv-2", external_id: "wamid.foto", revoked_at: null },
+      { id: "foto-apagada", organization_id: "org-1", conversation_id: "conv-1", external_id: "wamid.foto", revoked_at: "data" },
+      { id: "foto-certa", organization_id: "org-1", conversation_id: "conv-1", external_id: "wamid.foto", revoked_at: null },
+    ];
+    await ingestZernioInbound(admin, { ...ENTRADA, payload: {
+      ...evento({ text: "Trae juegos?" }),
+      metadata: { quotedMessageId: "wamid.foto", quotedMessage: { platformMessageId: "wamid.foto" } },
+    } });
+    expect(ops.find((o) => o.tabela === "messages" && o.op === "insert")?.payload).toMatchObject({
+      external_id: "wamid.ABC",
+      reply_to_message_id: "foto-certa",
+      metadata: { quoted_external_id: "wamid.foto" },
+    });
+  });
+
+  it("guarda a referência mesmo quando a foto ainda não chegou, sem inventar o vínculo", async () => {
+    await ingestZernioInbound(admin, { ...ENTRADA, payload: {
+      ...evento(),
+      metadata: { quotedMessage: { platformMessageId: "wamid.atrasada" } },
+    } });
+    const payload = ops.find((o) => o.tabela === "messages" && o.op === "insert")?.payload;
+    expect(payload).toMatchObject({ metadata: { quoted_external_id: "wamid.atrasada" } });
+    expect(payload).not.toHaveProperty("reply_to_message_id");
+  });
+
   it("grava a thread do provider — é o motivo deste módulo existir", async () => {
     const r = await ingestZernioInbound(admin, { ...ENTRADA, payload: evento() });
     expect(r.status).toBe("ingested");
     // O que importa não é a CHAMADA, é a linha ter ficado com o valor. Foi
     // exatamente essa diferença que deixou o defeito passar para produção.
-    expect(linhaConversa.provider_conversation_id).toBe("6a76a2dc4b8fe115e5f6c300");
+    expect(linhaConversa.provider_conversation_id).toBe("conversa-teste-1");
   });
 
   it("grava a thread mesmo quando a coluna está NULL — o caso de TODA conversa nova", async () => {
@@ -185,7 +225,7 @@ describe("o que a ingestão GRAVA", () => {
     linhaConversa = { provider_conversation_id: null };
   conversaExistente = null;
     await ingestZernioInbound(admin, { ...ENTRADA, payload: evento() });
-    expect(linhaConversa.provider_conversation_id).toBe("6a76a2dc4b8fe115e5f6c300");
+    expect(linhaConversa.provider_conversation_id).toBe("conversa-teste-1");
   });
 
   it("atualiza a thread quando o provider abre uma NOVA para o mesmo contato", async () => {
@@ -194,7 +234,7 @@ describe("o que a ingestão GRAVA", () => {
     // a resposta indo para onde a pessoa escreveu.
     linhaConversa = { provider_conversation_id: "thread-antiga" };
     await ingestZernioInbound(admin, { ...ENTRADA, payload: evento() });
-    expect(linhaConversa.provider_conversation_id).toBe("6a76a2dc4b8fe115e5f6c300");
+    expect(linhaConversa.provider_conversation_id).toBe("conversa-teste-1");
   });
 
   it("a mensagem entra como inbound com o wamid como external_id", async () => {
@@ -248,20 +288,20 @@ describe("o que a ingestão GRAVA", () => {
     // ao atendente.
     await ingestZernioInbound(admin, {
       ...ENTRADA,
-      payload: evento({ sender: { phoneNumber: "+595991733685", businessScopedUserId: "PY.853", name: "M" } }),
+      payload: evento({ sender: { phoneNumber: "+12025550100", businessScopedUserId: "PY.853", name: "M" } }),
     });
     const up = ops.find((o) => o.tabela === "contacts" && o.op === "update");
-    expect(up?.payload).toEqual({ phone_number: "+595991733685" });
+    expect(up?.payload).toEqual({ phone_number: "+12025550100" });
     // E a âncora segue sendo o BSUID: é a que sobrevive a trocar de número.
     const rpc = ops.find((o) => o.op === "fn_upsert_wa_contact");
     expect((rpc?.payload as Record<string, unknown>).p_lid).toBe("PY.853");
-    expect((rpc?.payload as Record<string, unknown>).p_phone).toBe("+595991733685");
+    expect((rpc?.payload as Record<string, unknown>).p_phone).toBe("+12025550100");
   });
 
   it("reusa a RPC do canal por QR para o contato — a corrida já está resolvida lá", async () => {
     await ingestZernioInbound(admin, { ...ENTRADA, payload: evento() });
     const rpc = ops.find((o) => o.op === "fn_upsert_wa_contact");
-    expect(rpc?.payload).toMatchObject({ p_org: "org-1", p_kind: "phone", p_phone: "+595991733685" });
+    expect(rpc?.payload).toMatchObject({ p_org: "org-1", p_kind: "phone", p_phone: "+12025550100" });
   });
 });
 
@@ -289,7 +329,7 @@ describe("o pino do WhatsApp — o webhook não traz as coordenadas", () => {
     await ingestZernioInbound(admin, { ...ENTRADA, payload: pino() });
 
     const url = String(f.mock.calls[0]![0]);
-    expect(url).toContain("/v1/inbox/conversations/6a76a2dc4b8fe115e5f6c300/messages");
+    expect(url).toContain("/v1/inbox/conversations/conversa-teste-1/messages");
     expect(url).toContain("accountId=acc_1");
     // Mais recentes primeiro: o pino acabou de chegar.
     expect(url).toContain("sortOrder=desc");
@@ -406,7 +446,7 @@ describe("envio feito FORA do CRM aparece no histórico", () => {
       payload: {
         ...evento({ direction: "outgoing" }),
         event: "message.sent",
-        conversation: { participantId: "595991733685", participantName: "Cliente" },
+        conversation: { participantId: "12025550100", participantName: "Cliente" },
       },
     });
     expect(r.status).toBe("ingested");
@@ -424,7 +464,7 @@ describe("envio feito FORA do CRM aparece no histórico", () => {
       payload: {
         ...evento({ direction: "outgoing" }),
         event: "message.sent",
-        conversation: { participantId: "595991733685" },
+        conversation: { participantId: "12025550100" },
       },
     });
     expect(r.status).toBe("duplicate");
@@ -457,7 +497,7 @@ describe("desfecho de entrega", () => {
   const statusEvt = (event: string, extra: Record<string, unknown> = {}) => ({
     ...evento({ direction: "outgoing" }),
     event,
-    conversation: { participantId: "595991733685" },
+    conversation: { participantId: "12025550100" },
     ...extra,
   });
 
@@ -642,7 +682,7 @@ describe("o carimbo da conversa — o elo que faltava", () => {
       payload: {
         ...evento({ direction: "outgoing" }),
         event: "message.sent",
-        conversation: { participantId: "+595991733685" },
+        conversation: { participantId: "+12025550100" },
       },
     });
     const carimbo = ops.find((o) => o.op === "fn_mark_conversation_message");
