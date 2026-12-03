@@ -68,7 +68,7 @@ services:
   worker:
     image: ${WORKER_IMAGE:-ghcr.io/1120-estudio/deskcomm-worker@sha256:3679edbf4b7c74e74942fc12a5ceb27ddda3f1856146e455fe1dab8599bade30}
     pull_policy: always
-    mem_limit: 512m
+    mem_limit: 1024m
     restart: unless-stopped
     environment:
       INBOUND_DEBOUNCE_MS: ${INBOUND_DEBOUNCE_MS:-15000}
