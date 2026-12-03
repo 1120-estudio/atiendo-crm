@@ -258,6 +258,50 @@ describe("send — mídia", () => {
     expect(corpo()).toMatchObject({ attachmentType: "audio", voiceNote: true });
   });
 
+  it("hospeda uma nota de voz grande preservando MIME, nome e flag de áudio", async () => {
+    const uploadUrl = "https://storage.example/signed-put";
+    const publicUrl = "https://media.zernio.com/temp/voice.ogg";
+    fetchMock.mockResolvedValueOnce(Response.json({ uploadUrl, publicUrl }));
+    fetchMock.mockResolvedValueOnce(new Response(null));
+    respondeOk();
+
+    const file = new Blob([new Uint8Array(4_000_001)], { type: "audio/ogg" });
+    await zernioAdapter.send({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5959",
+      providerConversationId: THREAD,
+      kind: "audio",
+      media: {
+        ...media, mime: "audio/ogg; codecs=opus", filename: "voice.ogg", caption: null,
+        loadFile: async () => file,
+      },
+    });
+
+    const [presign, upload] = fetchMock.mock.calls;
+    expect(presign?.[0]).toBe(`${CREDS.baseUrl}/v1/media/presign`);
+    expect(JSON.parse(presign?.[1].body)).toEqual({
+      filename: "voice.ogg", contentType: "audio/ogg", size: file.size,
+    });
+    expect(upload?.[0]).toBe(uploadUrl);
+    expect(upload?.[1]).toMatchObject({ method: "PUT", body: file });
+    expect(upload?.[1].headers).toEqual({ "Content-Type": "audio/ogg" });
+    expect(corpo()).toMatchObject({ attachmentUrl: publicUrl, attachmentType: "audio", voiceNote: true });
+  });
+
+  it("não envia mensagem se Zernio rejeita o upload", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(zernioAdapter.send({
+      organizationId: ORG,
+      sessionRef: CREDS.accountId,
+      to: "5959",
+      providerConversationId: THREAD,
+      kind: "image",
+      media: { ...media, loadFile: async () => new Blob(["image"]) },
+    })).rejects.toThrow("zernio_media_upload_failed: direct HTTP 403");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("documento cai em file, não em image", async () => {
     respondeOk();
     await zernioAdapter.send({

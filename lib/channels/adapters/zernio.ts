@@ -37,6 +37,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 
 import { resolveZernioCreds, zernioBaseUrl } from "../zernio/credentials";
+import { uploadZernioAttachment } from "../zernio/outbound-media";
 import { zernioTemplateOps } from "../zernio/templates";
 import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
 import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
@@ -55,10 +56,10 @@ function toE164Digits(raw: string): string {
 }
 
 /** `kind` do envelope → o par (attachmentType, voiceNote) que a API espera. */
-function attachmentFields(env: OutboundEnvelope): Record<string, unknown> {
+function attachmentFields(env: OutboundEnvelope, attachmentUrl: string): Record<string, unknown> {
   if (!env.media) return {};
   const base: Record<string, unknown> = {
-    attachmentUrl: env.media.url,
+    attachmentUrl,
     ...(env.media.filename ? { attachmentName: env.media.filename } : {}),
     ...(env.media.caption ? { message: env.media.caption } : {}),
   };
@@ -193,9 +194,13 @@ export const zernioAdapter: ChannelAdapter = {
       `${creds.baseUrl}/v1/inbox/conversations/` +
       `${encodeURIComponent(envelope.providerConversationId)}/messages`;
 
+    const media = envelope.media;
+    const attachmentUrl = media?.loadFile
+      ? await uploadZernioAttachment(creds, media, media.loadFile)
+      : media?.url;
     const body: Record<string, unknown> = {
       accountId: creds.accountId,
-      ...(envelope.media ? attachmentFields(envelope) : { message: envelope.body ?? "" }),
+      ...(attachmentUrl ? attachmentFields(envelope, attachmentUrl) : { message: envelope.body ?? "" }),
       // ─── A CITAÇÃO ──────────────────────────────────────────────────────
       // `replyTo` recebe o id que a PLATAFORMA conhece — para WhatsApp, o
       // `wamid`. É o `external_id` da linha citada, nunca o `id` da nossa

@@ -122,7 +122,10 @@ export interface OutboundEnvelope extends ChannelTenantScope {
   to: string;
   kind: OutboundKind;
   body?: string;
-  media?: OutboundMedia;
+  media?: OutboundMedia & {
+    /** Lê o arquivo já autorizado pelo chamador para canais que fazem upload. */
+    loadFile?: () => Promise<Blob>;
+  };
   /** Cartão de contato — preenchido quando `kind === "contact"`. */
   contact?: OutboundContact;
   /**
