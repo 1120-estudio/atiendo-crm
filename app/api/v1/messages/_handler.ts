@@ -929,15 +929,13 @@ export async function sendMessageHandler(
               values: input.template_values ?? {},
             });
       } else if (input.media_storage_path) {
-        // Storage-first: signed URL curta só pro canal baixar (nunca base64).
-        const admin = createAdminClient();
-        const { data: signed, error: signErr } = await admin.storage
-          .from("whatsapp-media")
-          .createSignedUrl(input.media_storage_path, 600);
+        const path = input.media_storage_path;
+        const bucket = createAdminClient().storage.from("whatsapp-media");
+        const { data: signed, error: signErr } = await bucket.createSignedUrl(path, 600);
         if (signErr || !signed?.signedUrl) {
           throw new Error(`storage_sign_failed: ${signErr?.message ?? "no_url"}`);
         }
-        const filename = input.media_storage_path.split("/").pop() ?? undefined;
+        const filename = path.split("/").pop() ?? undefined;
         await checkBoundary();
         ({ externalId } = await adapter.send({
           beforeSend: checkBoundary,
@@ -948,6 +946,11 @@ export async function sendMessageHandler(
           kind: input.type,
           media: {
             url: signed.signedUrl,
+            loadFile: async () => {
+              const { data, error } = await bucket.download(path);
+              if (error || !data) throw new Error("storage_download_failed");
+              return data;
+            },
             mime: input.media_mime ?? "application/octet-stream",
             filename,
             caption: input.body ?? null,

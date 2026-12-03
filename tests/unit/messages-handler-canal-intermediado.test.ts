@@ -87,6 +87,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     storage: {
       from: () => ({
+        download: async () => ({ data: new Blob(["image"], { type: "image/jpeg" }), error: null }),
         createSignedUrl: async () => ({
           data: { signedUrl: "https://signed.example/a.jpg" },
           error: null,
@@ -447,13 +448,12 @@ describe("a thread do provider atravessa os três elos até o transporte", () =>
   it("mídia passa pela MESMA thread — os dois call sites, não só o de texto", async () => {
     vi.stubEnv("ZERNIO_ACCOUNT_ID", CONTA);
     vi.stubEnv("ZERNIO_API_KEY", "sk_env");
-    const fetchMock = respostaOk("wamid.MEDIA");
+    const hostedUrl = "https://media.zernio.com/temp/a.jpg";
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ url: hostedUrl }))
+      .mockResolvedValueOnce(Response.json({ success: true, data: { messageId: "wamid.MEDIA" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    // `media_storage_path` é o que seleciona o OUTRO ramo do `try` (storage-first
-    // com URL assinada). Usar `media_url` cairia no ramo de texto e este caso
-    // viraria uma segunda cópia do anterior — cobertura aparente, elo real não
-    // exercitado.
     const { supabase } = makeSupabase(conversaCompleta({ providerConversationId: THREAD }));
     const msg = await sendMessageHandler(
       supabase,
@@ -467,12 +467,15 @@ describe("a thread do provider atravessa os três elos até o transporte", () =>
     );
 
     expect(msg.status).toBe("sent");
-    expect(String(fetchMock.mock.calls[0]?.[0] ?? "")).toContain(THREAD);
-    // Prova de que foi o ramo de MÍDIA: a URL assinada do Storage viaja no corpo.
-    const corpo = JSON.parse(
-      String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body ?? "{}"),
-    ) as Record<string, unknown>;
-    expect(corpo.attachmentUrl).toBe("https://signed.example/a.jpg");
+    const [upload, send] = fetchMock.mock.calls;
+    expect(String(upload?.[0])).toContain("/v1/media/upload-direct");
+    const file = (upload?.[1]?.body as FormData).get("file") as File;
+    expect(file.name).toBe("a.jpg");
+    expect(file.type).toBe("image/jpeg");
+    expect(await file.text()).toBe("image");
+    expect(String(send?.[0])).toContain(THREAD);
+    const corpo = JSON.parse(String(send?.[1]?.body)) as Record<string, unknown>;
+    expect(corpo.attachmentUrl).toBe(hostedUrl);
     expect(corpo.attachmentType).toBe("image");
   });
 
