@@ -48,21 +48,40 @@ interface Consulta {
 }
 type Resolver = (q: Consulta) => { data?: unknown; count?: number; error?: unknown };
 
-function fazerSupabase(resolve: Resolver) {
+function fazerSupabase(resolve: Resolver, registrarIn?: (coluna: string, valores: unknown) => void) {
   const from = (tabela: string) => {
+    let head = false;
+    let faixa: [number, number] | undefined;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chain: any = {
-      select: () => chain,
+      select: (_colunas: string, opts?: { head?: boolean }) => {
+        head = opts?.head === true;
+        return chain;
+      },
       eq: () => chain,
       is: () => chain,
-      in: () => chain,
+      in: (coluna: string, valores: unknown) => {
+        registrarIn?.(coluna, valores);
+        return chain;
+      },
       order: () => chain,
       limit: () => chain,
+      range: (inicio: number, fim: number) => {
+        faixa = [inicio, fim];
+        return chain;
+      },
       update: () => chain,
       insert: () => Promise.resolve({ data: null, error: null }),
       maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
-      then: (res: (v: unknown) => unknown) =>
-        Promise.resolve(resolve({ tabela, terminal: "then" })).then(res),
+      then: (res: (v: unknown) => unknown) => {
+        const result = resolve({ tabela, terminal: "then" });
+        const data = head
+          ? null
+          : faixa && Array.isArray(result.data)
+            ? result.data.slice(faixa[0], faixa[1] + 1)
+            : result.data;
+        return Promise.resolve({ ...result, data }).then(res);
+      },
     };
     return chain;
   };
@@ -232,25 +251,8 @@ describe("crm_list_available_attendants", () => {
  */
 function supabaseQueRegistraIn(resolve: Resolver) {
   const ins: Array<[string, unknown]> = [];
-  const from = (tabela: string) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const chain: any = {
-      select: () => chain,
-      eq: () => chain,
-      is: () => chain,
-      in: (coluna: string, valores: unknown) => {
-        ins.push([coluna, valores]);
-        return chain;
-      },
-      order: () => chain,
-      limit: () => chain,
-      maybeSingle: () => Promise.resolve(resolve({ tabela, terminal: "maybeSingle" })),
-      then: (res: (v: unknown) => unknown) =>
-        Promise.resolve(resolve({ tabela, terminal: "then" })).then(res),
-    };
-    return chain;
-  };
-  return { ins, supabase: { from } };
+  const supabase = fazerSupabase(resolve, (coluna, valores) => ins.push([coluna, valores]));
+  return { ins, supabase };
 }
 
 /** O ctx padrão com um supabase escolhido a dedo. */

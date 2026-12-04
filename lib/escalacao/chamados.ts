@@ -60,6 +60,29 @@ function recorte(visiveisPara: ConversasVisiveis): string[] | null {
   return visiveisPara;
 }
 
+// 100 UUIDs ficam bem abaixo do limite da URI do PostgREST, inclusive com
+// os outros filtros. Nunca usar o conjunto inteiro em um único .in().
+const LOTE_DE_CONVERSAS = 100;
+const PAGINA_DE_CASOS = 500;
+const LOTES_EM_PARALELO = 3;
+
+function lotesDe<T>(itens: readonly T[], tamanho: number): T[][] {
+  const lotes: T[][] = [];
+  for (let i = 0; i < itens.length; i += tamanho) lotes.push(itens.slice(i, i + tamanho));
+  return lotes;
+}
+
+async function consultarLotes<T, R>(
+  lotes: readonly T[],
+  consultar: (lote: T) => Promise<R>,
+): Promise<R[]> {
+  const resultados: R[] = [];
+  for (const onda of lotesDe(lotes, LOTES_EM_PARALELO)) {
+    resultados.push(...await Promise.all(onda.map(consultar)));
+  }
+  return resultados;
+}
+
 /**
  * As conversas que ESTA sessão enxerga entre as dos casos da organização.
  *
@@ -81,30 +104,33 @@ export async function conversasVisiveisDosCasos(
   organizationId: string,
   opts: { caseId?: string } = {},
 ): Promise<string[]> {
-  const base = sessao
-    .from("agent_cases")
-    .select("conversation_id")
-    .eq("organization_id", organizationId);
-  const { data: dosCasos, error: erroDosCasos } = await (opts.caseId
-    ? base.eq("id", opts.caseId)
-    : base);
-  if (erroDosCasos) throw new Error(erroDosCasos.message);
+  const candidatas = new Set<string>();
+  for (let offset = 0; ; offset += PAGINA_DE_CASOS) {
+    const base = sessao
+      .from("agent_cases")
+      .select("conversation_id")
+      .eq("organization_id", organizationId);
+    const { data, error } = await (opts.caseId
+      ? base.eq("id", opts.caseId)
+      : base.order("id").range(offset, offset + PAGINA_DE_CASOS - 1));
+    if (error) throw new Error(error.message);
 
-  const candidatas = [
-    ...new Set(
-      ((dosCasos ?? []) as Array<{ conversation_id: string }>).map((l) => l.conversation_id),
-    ),
-  ];
-  if (candidatas.length === 0) return [];
+    const linhas = (data ?? []) as Array<{ conversation_id: string }>;
+    for (const linha of linhas) candidatas.add(linha.conversation_id);
+    if (opts.caseId || linhas.length < PAGINA_DE_CASOS) break;
+  }
 
-  const { data: visiveis, error: erroVisiveis } = await sessao
-    .from("conversations")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .in("id", candidatas);
-  if (erroVisiveis) throw new Error(erroVisiveis.message);
+  const visiveis = await consultarLotes(lotesDe([...candidatas], LOTE_DE_CONVERSAS), async (ids) => {
+    const { data, error } = await sessao
+      .from("conversations")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .in("id", ids);
+    if (error) throw new Error(error.message);
+    return ((data ?? []) as Array<{ id: string }>).map((c) => c.id);
+  });
 
-  return ((visiveis ?? []) as Array<{ id: string }>).map((c) => c.id);
+  return visiveis.flat();
 }
 
 export interface ChamadoDaLista {
@@ -213,34 +239,47 @@ export async function listarChamados(
   const estados = opts.estado === "abertos" ? ESTADOS_ABERTOS : ESTADOS_FECHADOS;
   const conversas = recorte(opts.visiveisPara);
 
-  const filtrada = supabase
-    .from("agent_cases")
-    .select(COLUNAS_LISTA)
-    .eq("organization_id", organizationId)
-    .in("status", estados as unknown as string[]);
-  const base = (conversas === null ? filtrada : filtrada.in("conversation_id", conversas)).order(
-    "opened_at",
-    { ascending: false },
+  const lotes = conversas === null ? [null] : lotesDe([...new Set(conversas)], LOTE_DE_CONVERSAS);
+
+  const partes = await consultarLotes(lotes, async (ids) => {
+    const linhas: LinhaComContato[] = [];
+    const maximo = opts.limite ?? Infinity;
+    for (let offset = 0; offset < maximo; offset += PAGINA_DE_CASOS) {
+      const base = supabase
+        .from("agent_cases")
+        .select(COLUNAS_LISTA)
+        .eq("organization_id", organizationId)
+        .in("status", estados as unknown as string[]);
+      const tamanho = Math.min(PAGINA_DE_CASOS, maximo - offset);
+      const { data, error } = await (ids === null ? base : base.in("conversation_id", ids))
+        .order("opened_at", { ascending: false })
+        .order("id")
+        .range(offset, offset + tamanho - 1);
+      if (error) throw new Error(error.message);
+      const pagina = (data ?? []) as unknown as LinhaComContato[];
+      linhas.push(...pagina);
+      if (pagina.length < tamanho) break;
+    }
+
+    // Mesmo recorte da lista. Uma falha na contagem não é um total zero.
+    const contagem = supabase
+      .from("agent_cases")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .in("status", ESTADOS_ABERTOS as unknown as string[]);
+    const { count, error } = await (ids === null ? contagem : contagem.in("conversation_id", ids));
+    if (error) throw new Error(error.message);
+    if (count == null) throw new Error("Contagem dos casos indisponível");
+    return { linhas, abertos: count };
+  });
+
+  // Preserva ordem e limite globais, não um limite por lote no resultado.
+  const linhas = partes.flatMap((parte) => parte.linhas).sort((a, b) =>
+    Date.parse(b.opened_at) - Date.parse(a.opened_at) || a.id.localeCompare(b.id),
   );
-
-  const { data, error } = await (opts.limite === undefined ? base : base.limit(opts.limite));
-  if (error) throw new Error(error.message);
-
-  // O contador recebe o MESMO recorte: ele é o crachá da navegação, e dizer
-  // "2 em aberto" sobre uma lista de um manda a pessoa procurar um caso que ela
-  // nunca vai achar.
-  const contagem = supabase
-    .from("agent_cases")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", organizationId)
-    .in("status", ESTADOS_ABERTOS as unknown as string[]);
-  const { count } = await (conversas === null
-    ? contagem
-    : contagem.in("conversation_id", conversas));
-
   return {
-    chamados: ((data ?? []) as unknown as LinhaComContato[]).map(achatarContato),
-    abertos: count ?? 0,
+    chamados: (opts.limite === undefined ? linhas : linhas.slice(0, opts.limite)).map(achatarContato),
+    abertos: partes.reduce((total, parte) => total + parte.abertos, 0),
   };
 }
 

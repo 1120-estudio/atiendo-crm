@@ -68,9 +68,14 @@ function sessaoComVisibilidade(opts: { casos?: string[]; visiveis: string[] }) {
 
   function cadeia(linhas: unknown[]) {
     const c: Record<string, unknown> = {};
+    let pagina = linhas;
     for (const metodo of ["select", "eq", "in", "order", "limit"]) c[metodo] = () => c;
+    c.range = (start: number, end: number) => {
+      pagina = linhas.slice(start, end + 1);
+      return c;
+    };
     c.then = (aceita: (v: unknown) => unknown) =>
-      Promise.resolve({ data: linhas, error: null }).then(aceita);
+      Promise.resolve({ data: pagina, error: null }).then(aceita);
     return c;
   }
 
@@ -128,27 +133,44 @@ describe("GET /api/v1/ai/cases", () => {
       eqCalls: [],
       inCalls: [],
     };
-    const linhas = () =>
-      rows.filter((linha) =>
-        calls.inCalls.every(
-          ([col, vals]) => !(col in linha) || (vals as unknown[]).includes(linha[col]),
-        ),
-      );
-    const chain = {
-      select: () => chain,
-      eq: (col: string, val: unknown) => {
-        calls.eqCalls.push([col, val]);
-        return chain;
-      },
-      in: (col: string, val: unknown) => {
-        calls.inCalls.push([col, val]);
-        return chain;
-      },
-      order: () => chain,
-      then: (onF: (v: unknown) => unknown) =>
-        Promise.resolve({ data: linhas(), error: null }).then(onF),
-    };
-    return { from: () => chain, __calls: calls };
+    function from() {
+      const filters: Array<(linha: Record<string, unknown>) => boolean> = [];
+      let head = false;
+      let start = 0;
+      let end: number | undefined;
+      const chain = {
+        select: (_cols: string, opts?: { head?: boolean }) => {
+          head = opts?.head === true;
+          return chain;
+        },
+        eq: (col: string, val: unknown) => {
+          calls.eqCalls.push([col, val]);
+          filters.push((linha) => linha[col] === val);
+          return chain;
+        },
+        in: (col: string, val: unknown[]) => {
+          calls.inCalls.push([col, val]);
+          filters.push((linha) => val.includes(linha[col]));
+          return chain;
+        },
+        order: () => chain,
+        range: (from: number, to: number) => {
+          start = from;
+          end = to + 1;
+          return chain;
+        },
+        then: (onF: (v: unknown) => unknown) => {
+          const matched = rows.filter((linha) => filters.every((aplica) => aplica(linha)));
+          return Promise.resolve({
+            data: head ? null : matched.slice(start, end),
+            count: head ? matched.length : null,
+            error: null,
+          }).then(onF);
+        },
+      };
+      return chain;
+    }
+    return { from, __calls: calls };
   }
 
   it("viewer é barrado (403 forbidden_role), sem chegar a consultar o banco", async () => {
@@ -175,6 +197,7 @@ describe("GET /api/v1/ai/cases", () => {
         summary: "Cliente quer 20%",
         blocker: "Alçada",
         status: "awaiting_human",
+        organization_id: ORG_ID,
         opened_at: "2026-07-23T10:00:00Z",
         conversation_id: CONV_ID,
         conversations: { contacts: { name: "Fulano", phone_number: "+55119" } },
@@ -191,6 +214,7 @@ describe("GET /api/v1/ai/cases", () => {
       data: { cases: Array<{ id: string; contact_name: string | null }>; open_count: number };
     };
     expect(body.data.cases).toHaveLength(1);
+    expect(body.data.open_count).toBe(1);
     expect(body.data.cases[0]?.contact_name).toBe("Fulano");
     expect(
       admin.__calls.eqCalls.some(([col, val]) => col === "organization_id" && val === ORG_ID),
@@ -215,6 +239,7 @@ describe("GET /api/v1/ai/cases", () => {
     summary: "Cliente quer 20%",
     blocker: "Alçada",
     status: "awaiting_human",
+    organization_id: ORG_ID,
     opened_at: "2026-07-23T10:00:00Z",
     conversation_id: conversationId,
     conversations: { contacts: { name: nome, phone_number: "+55119" } },
