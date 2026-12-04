@@ -143,4 +143,33 @@ describe('atendimentos concorrentes sem destinatários reais', () => {
     const alertas = await pool.query('select organization_id from agent_inbox_items where organization_id=$1 and ref_id=$2', [organization, job.id]);
     expect(alertas.rows).toEqual([{ organization_id: organization }]);
   });
+
+  it.each(['eligible', 'closed', 'stale'] as const)('encaminha à fila da Inbox somente a conversa vigente: %s', async (scenario) => {
+    const organization = await org();
+    const contact = randomUUID(), session = randomUUID(), conversation = randomUUID();
+    await pool.query(`insert into channel_sessions(id,organization_id,provider,waha_session_name,status,webhook_secret_encrypted)
+      values($1::uuid,$2,'waha',$1::text,'WORKING','\\x00'::bytea)`, [session, organization]);
+    await pool.query("insert into contacts(id,organization_id,name,phone_number) values ($1,$2,'Contato sintético','+00012345678')", [contact, organization]);
+    await pool.query(`insert into conversations(id,organization_id,contact_id,channel_session_id,status,service_revision)
+      values($1,$2,$3,$4,$5,2)`,
+    [conversation, organization, contact, session, scenario === 'closed' ? 'closed' : 'ai_handling']);
+    const { job } = await enqueueJob(pool, organization, { kind: 'inbound_turn', leadId: contact });
+    const [claimed] = await claimJobs(pool, { workerId: 'fila-checkpoint', maxConcurrency: 8 });
+    expect(claimed?.id).toBe(job.id);
+    const args = {
+      organizationId: organization, jobId: job.id, workerId: 'fila-checkpoint',
+      acquiredAt: claimOfJob(claimed!)!.acquired_at,
+      boundary: { organization_id: organization, contact_id: contact, conversation_id: conversation,
+        service_revision: scenario === 'stale' ? 1 : 2, demanda_id: null, demanda_revision: null },
+    };
+    expect(await registrarFechamentoInvalido(pool, { ...args, workerId: 'stale-worker' })).toBe(false);
+    expect(await registrarFechamentoInvalido(pool, args)).toBe(true);
+    expect(await registrarFechamentoInvalido(pool, args)).toBe(false);
+    const { rows: [result] } = await pool.query(`select c.status, c.bot_silenced_until = 'infinity' as pausada,
+      public.comando_da_conversa(c) as na_inbox from conversations c where c.id=$1`, [conversation]);
+    if (scenario === 'eligible') expect(result).toMatchObject({ status: 'pending', pausada: true, na_inbox: 'aguardando' });
+    else expect(result).toMatchObject({ status: scenario === 'closed' ? 'closed' : 'ai_handling', pausada: null });
+    const { rows: alerts } = await pool.query('select ref_kind, ref_id from agent_inbox_items where organization_id=$1', [organization]);
+    expect(alerts).toEqual([{ ref_kind: scenario === 'eligible' ? 'conversation' : 'job_queue', ref_id: scenario === 'eligible' ? conversation : job.id }]);
+  });
 });

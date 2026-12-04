@@ -4766,6 +4766,7 @@ async function executarTurnoDoAgente(
           organizationId: tenantId, jobId: liveJob().id, workerId: ctx.workerId,
           acquiredAt: claim.acquired_at,
           diagnostico: error.diagnostico,
+          boundary: currentExecutionBoundary(),
         });
         throw new JobSettledError('checkpoint inválido após resposta — falha visível, sem repetir atendimento');
       }

@@ -68,4 +68,19 @@ describe('recuperação só do fechamento', () => {
     expect(formatarDiagnosticoCheckpoint(unsafe)).toBe('desconhecido:raiz:outro');
   });
 
+  it('usa a fronteira original e só publica destino humano após mover a conversa', async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [{ id: 'job' }] });
+    const args = { organizationId: 'org', jobId: 'job', workerId: 'worker', acquiredAt: '2026-11-09T00:00:00Z',
+      boundary: { organization_id: 'org', contact_id: 'contact', conversation_id: 'conversation',
+        service_revision: 4, demanda_id: 'demand', demanda_revision: 2 } };
+    await registrarFechamentoInvalido({ query } as never, args);
+    const [sql, parameters] = query.mock.calls[0]!;
+    expect(parameters.slice(5)).toEqual(['conversation', 4, 'demand', 2, 'contact']);
+    expect(sql).toContain('from updated u');
+    expect(sql).toContain('c.assigned_to_user_id is null');
+    expect(sql).toContain("c.status in ('open','pending','ai_handling')");
+    expect(sql).toContain("case when q.id is not null then 'conversation' else 'job_queue' end");
+    await registrarFechamentoInvalido({ query } as never, { ...args, organizationId: 'other' });
+    expect(query.mock.calls[1]![1].slice(5)).toEqual([null, null, null, null, null]);
+  });
 });
