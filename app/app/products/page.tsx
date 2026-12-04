@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { agruparFichas, paginarFichas, type IndiceCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { BUCKET_DAS_FOTOS, fotoPertenceAoProduto } from "@/lib/catalogo/fotos";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -34,7 +35,8 @@ export const metadata = { title: tituloNoIdiomaDaInstalacao("Produtos") };
  */
 export default async function ProdutosPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const query = await searchParams;
-  const pagina = Math.max(1, Math.min(100000, Number(query.page) || 1));
+  const pagina = Math.max(1, Math.min(100000, Math.floor(Number(query.page)) || 1));
+  const porPagina = 100;
   const user = await requireAuth();
   const t = (texto: string) => traduzir(texto, user.idioma);
   const activeOrg = await resolveActiveOrg(user);
@@ -45,14 +47,48 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
 
   const supabase = await createClient();
   const moeda = await moedaDaOrganizacao(supabase, activeOrg.orgId);
-  const { data, count } = await supabase
-    .from("catalog_products")
-    .select(COLUNAS_DO_PRODUTO, { count: "exact" })
-    .eq("organization_id", activeOrg.orgId)
-    .order("ativo", { ascending: false })
-    .order("nome").order("id")
-    .range((pagina - 1) * 100, pagina * 100 - 1);
-  const produtos = (data ?? []) as unknown as Produto[];
+  const indice: IndiceCatalogo[] = [];
+  const lote = 500;
+  // Page product families, not individual Woo rows: variants must never split
+  // at a page boundary. Fetch only lightweight identity/sort fields for this pass.
+  for (let inicio = 0; ; inicio += lote) {
+    const { data, error } = await supabase.from("catalog_products")
+      .select("id, origem, nome, ativo, woo_parent_id, woo_parent_nome:ficha_woocommerce->parent->>name")
+      .eq("organization_id", activeOrg.orgId)
+      .order("id").range(inicio, inicio + lote - 1);
+    if (error) throw new Error("No se pudo leer el catálogo.", { cause: error });
+    const linhas = (data ?? []) as unknown as IndiceCatalogo[];
+    indice.push(...linhas);
+    if (linhas.length < lote) break;
+  }
+
+  const { chaves, total: count } = paginarFichas(indice, pagina, porPagina);
+  const produtos: Produto[] = [];
+  if (chaves.length > 0) {
+    const sozinhos = chaves.filter((chave) => chave.startsWith("produto:")).map((chave) => chave.slice(8));
+    const pais = chaves.filter((chave) => chave.startsWith("woo:")).map((chave) => chave.slice(4));
+    const filtros = [
+      ...(sozinhos.length ? [`id.in.(${sozinhos.join(",")})`] : []),
+      ...(pais.length ? [`and(origem.eq.woocommerce,woo_parent_id.in.(${pais.join(",")}))`] : []),
+    ];
+    const colunas = COLUNAS_DO_PRODUTO +
+      ", woo_parent_id, woo_disponivel, woo_parent_nome:ficha_woocommerce->parent->>name" +
+      ", woo_parent_sku:ficha_woocommerce->parent->>sku, woo_variant_attributes:ficha_woocommerce->attributes";
+    const carregados: Produto[] = [];
+    for (let inicio = 0; ; inicio += lote) {
+      const { data, error } = await supabase.from("catalog_products")
+        .select(colunas)
+        .eq("organization_id", activeOrg.orgId)
+        .or(filtros.join(","))
+        .order("nome").order("id").range(inicio, inicio + lote - 1);
+      if (error) throw new Error("No se pudieron leer las fichas.", { cause: error });
+      const linhas = (data ?? []) as unknown as Produto[];
+      carregados.push(...linhas);
+      if (linhas.length < lote) break;
+    }
+    const fichas = agruparFichas(carregados);
+    produtos.push(...chaves.flatMap((chave) => fichas.get(chave) ?? []));
+  }
 
   // O bucket é privado: a tela recebe URL assinada de 1 h, montada aqui. Só
   // caminho que é DO produto (ver `fotoPertenceAoProduto`) — a assinatura é
@@ -74,8 +110,8 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
     <>
     <nav aria-label={t("Páginas del catálogo")} className="mx-auto flex max-w-5xl gap-4 px-6 pt-4">
       {pagina > 1 && <a href={`?page=${pagina - 1}`}>Anterior</a>}
-      <span>{t("Página")} {pagina} · {count ?? 0} productos</span>
-      {pagina * 100 < (count ?? 0) && <a href={`?page=${pagina + 1}`}>Siguiente</a>}
+      <span>{t("Página")} {pagina} · {count} {t("Produtos").toLocaleLowerCase()}</span>
+      {pagina * porPagina < count && <a href={`?page=${pagina + 1}`}>Siguiente</a>}
     </nav>
     <ProdutosClient
       inicial={produtos}
@@ -88,6 +124,8 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
           "O catálogo da loja. É daqui que o atendente de IA tira o preço quando alguém pergunta.",
         ),
         vazio: t("Nenhum produto cadastrado ainda"),
+        variantes: user.idioma === "es" ? ["variante", "variantes"] :
+          user.idioma === "pt-BR" ? ["variação", "variações"] : ["variant", "variants"],
         vazioDica: t(
           "Enquanto o catálogo estiver vazio, o atendente responde que não encontrou o produto — mesmo que a loja tenha.",
         ),

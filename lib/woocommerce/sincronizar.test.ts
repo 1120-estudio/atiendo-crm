@@ -4,11 +4,22 @@ const state = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   status: {} as Record<string, unknown>,
   parentSku: "SKU-DEMO",
+  galleryFixture: false,
+  galleryCleared: false,
+  malformedPhoto: false,
+  photoFails: false,
+  photoFetches: [] as string[],
+  photoRemovals: [] as string[],
+  photoUploads: [] as string[],
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async () => ({ data: true, error: null }),
+    storage: { from: () => ({ upload: async (path: string) => {
+      state.photoUploads.push(path);
+      return { error: null };
+    } }) },
     from(table: string) {
       const filters: Record<string, unknown> = {};
       let update: Record<string, unknown> | undefined;
@@ -42,11 +53,28 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 vi.mock("@/lib/webhooks/secrets", () => ({ decryptWebhookSecret: async () => JSON.stringify({ consumer_key: "test", consumer_secret: "test" }) }));
 vi.mock("@/lib/audit", () => ({ audit: async () => undefined }));
-vi.mock("@/lib/catalogo/fotos-no-bucket", () => ({ apagarDoBucket: async () => undefined }));
+vi.mock("@/lib/catalogo/fotos-no-bucket", () => ({ apagarDoBucket: async (_org: string, _id: string, paths: string[]) => {
+  state.photoRemovals.push(...paths);
+} }));
 vi.mock("./http", () => ({
   jsonLimitado: async (value: unknown) => value,
   buscarSeguro: async (url: string) => {
     if (url.includes("settings/general")) return [{ id: "woocommerce_currency", value: "CRC" }];
+    if (url === "not-a-url") throw new Error("url_invalida");
+    if (url.startsWith("https://media.example/")) {
+      state.photoFetches.push(url);
+      const flaky = url.endsWith("flaky.jpg");
+      if (flaky && state.photoFails) throw new Error("woocommerce_http_503");
+      return new Response(Uint8Array.of(0xff, 0xd8, 0xff, flaky ? 0xe0 : 0xe1, 0xff, 0xd9));
+    }
+    if (state.galleryFixture) return [
+      { id: 201, name: "Cámara", sku: "CAMERA", price: "15000", stock_status: "outofstock",
+        manage_stock: true, stock_quantity: 0, images: state.galleryCleared ? [] : [
+          { id: 1, src: state.malformedPhoto ? "not-a-url" : "https://media.example/flaky.jpg" },
+          { id: 2, src: "https://media.example/new.jpg" },
+        ] },
+      { id: 202, name: "Barras", sku: "BARRAS", price: "20000", images: [] },
+    ];
     if (url.includes("/variations?")) return new URL(url).searchParams.get("page") === "1"
       ? [102, 101].map(id => ({ id, sku: state.parentSku, price: "100", images: [] })) : [];
     return [{ id: 100, type: "variable", name: "Cámara", sku: state.parentSku, price: "100", images: [] }];
@@ -56,7 +84,11 @@ vi.mock("./http", () => ({
 import { sincronizarWoo } from "./sincronizar";
 
 describe("WooCommerce inherited variation SKUs", () => {
-  beforeEach(() => { state.rows = []; state.status = {}; state.parentSku = "SKU-DEMO"; });
+  beforeEach(() => {
+    state.rows = []; state.status = {}; state.parentSku = "SKU-DEMO";
+    state.galleryFixture = false; state.galleryCleared = false; state.malformedPhoto = false; state.photoFails = false;
+    state.photoFetches = []; state.photoRemovals = []; state.photoUploads = [];
+  });
 
   it("recovers a partial import, keeps another tenant untouched and is idempotent", async () => {
     state.rows.push(
@@ -82,5 +114,63 @@ describe("WooCommerce inherited variation SKUs", () => {
     expect(state.rows).toHaveLength(3);
     expect(state.rows.find(row => row.id === manual.id)).toEqual(manual);
     expect(state.rows.filter(row => row.woo_id != null).map(row => row.codigo).sort()).toEqual(["SKU-DEMO-V101", "SKU-DEMO-V102"]);
+  });
+
+  it("updates price and stock, advances the cursor, and retries only the failed photo", async () => {
+    state.galleryFixture = true;
+    state.photoFails = true;
+    const old = "store-a/existing-camera/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jpg";
+    const failing = "https://media.example/flaky.jpg";
+    const ready = "https://media.example/new.jpg";
+    state.rows.push({ id: "existing-camera", organization_id: "store-a", woo_id: 201,
+      codigo: "CAMERA", preco_cents: 1400000, quantidade: 5, woo_disponivel: true, ativo: true,
+      descricao: "Revisada", fotos: [old], ficha_woocommerce: { images: [{ id: 3, src: "https://media.example/old.jpg" }] },
+    });
+
+    expect(await sincronizarWoo("store-a")).toBe(true);
+    expect(state.rows.find(row => row.woo_id === 201)).toMatchObject({
+      preco_cents: 1500000, quantidade: 0, woo_disponivel: false, ativo: true,
+      descricao: "Revisada", fotos: [old], ficha_woocommerce: { orbit_media_pending: expect.any(Object) },
+    });
+    expect(state.rows.find(row => row.woo_id === 202)).toMatchObject({ preco_cents: 2000000 });
+    expect(state.status).toMatchObject({ page: 2, last_error: null });
+    expect(state.photoFetches).toEqual([failing, ready]);
+    expect(state.photoUploads).toHaveLength(1);
+    expect(state.photoRemovals).toEqual([]);
+
+    const staged = state.photoUploads[0];
+    state.photoFails = false;
+    expect(await sincronizarWoo("store-a")).toBe(true);
+    expect(state.rows.find(row => row.woo_id === 201)).toMatchObject({
+      fotos: [state.photoUploads[1], staged], ficha_woocommerce: { orbit_media_pending: null },
+    });
+    expect(state.photoFetches).toEqual([failing, ready, failing]);
+    expect(state.photoRemovals).toEqual([old]);
+  });
+
+  it("discards staged media when WooCommerce removes the replacement gallery", async () => {
+    state.galleryFixture = true;
+    state.photoFails = true;
+    expect(await sincronizarWoo("store-a")).toBe(true);
+    const staged = state.photoUploads[0];
+    expect(staged).toBeDefined();
+    expect(state.rows.find(row => row.woo_id === 201)?.fotos).toEqual([]);
+
+    state.galleryCleared = true;
+    expect(await sincronizarWoo("store-a")).toBe(true);
+    expect(state.rows.find(row => row.woo_id === 201)).toMatchObject({
+      fotos: [], ficha_woocommerce: { images: [], orbit_media_pending: null },
+    });
+    expect(state.photoFetches).toHaveLength(2);
+    expect(state.photoRemovals).toEqual([staged]);
+  });
+
+  it("does not reject the product page for a malformed photo URL", async () => {
+    state.galleryFixture = true;
+    state.malformedPhoto = true;
+    expect(await sincronizarWoo("store-a")).toBe(true);
+    expect(state.rows).toHaveLength(2);
+    expect(state.rows.find(row => row.woo_id === 201)).toMatchObject({ preco_cents: 1500000, fotos: [] });
+    expect(state.status).toMatchObject({ page: 2, last_error: null });
   });
 });

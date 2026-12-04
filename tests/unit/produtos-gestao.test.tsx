@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -156,6 +156,33 @@ describe("gestão do catálogo", () => {
     fireEvent.click(screen.getByTestId("confirmar-exclusao-produto"));
     await waitFor(() => expect(mocks.error).toHaveBeenCalled());
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("mostra a família Woo em uma ficha, com preço, disponibilidade e ações por opção", async () => {
+    const rosa: Produto = {
+      ...produto, id: "rosa-id", codigo: "SF340-V3657", nome: "Cámara Rosa", origem: "woocommerce",
+      woo_parent_id: 3656, woo_parent_nome: "Mini cámara", woo_parent_sku: "SF340",
+      woo_variant_attributes: [{ name: "Color", option: "Rosa" }],
+      woo_disponivel: true, moeda: "CRC", preco_cents: 1495000, ativo: true,
+    };
+    const celeste: Produto = {
+      ...rosa, id: "celeste-id", codigo: "SF340-V3658", nome: "Cámara Celeste",
+      woo_variant_attributes: [{ name: "Color", option: "Celeste" }],
+      woo_disponivel: false, preco_cents: 1395000,
+    };
+    montar([produto, rosa, celeste]);
+    const lista = screen.getByTestId("lista-produtos");
+    expect(lista.children).toHaveLength(2);
+    const ficha = screen.getByTestId("ficha-woo-3656");
+    expect(within(ficha).getByText("Mini cámara")).toBeInTheDocument();
+    expect(within(ficha).getByText("2 variações")).toBeInTheDocument();
+    expect(within(ficha).getByTestId("produto-SF340-V3657")).toHaveTextContent(/14[\s.]950/);
+    expect(within(ficha).getByTestId("produto-SF340-V3658")).toHaveTextContent("indisponível");
+    preencher("busca-produto", "SF340-V3658");
+    expect(lista.children).toHaveLength(1);
+    expect(within(ficha).getByText("Color: Rosa")).toBeInTheDocument();
+    fireEvent.click(within(ficha).getByTestId("alternar-SF340-V3658"));
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith("/api/v1/products/celeste-id", { ativo: false }));
   });
 
   it("permite leitura da descrição sem oferecer ações de escrita ao viewer", () => {
