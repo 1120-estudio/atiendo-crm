@@ -1,4 +1,5 @@
 import type { Queryable } from '../queue/queue';
+import type { ServiceBoundary } from '@/lib/atendimento/fronteira';
 
 /** Recupera apenas o JSON do fechamento; nunca reexecuta ferramentas de atendimento. */
 export type DiagnosticoCheckpoint = {
@@ -32,27 +33,57 @@ export async function fecharCheckpoint<T, R>(input: {
   }
 }
 
-/** Falha terminal VISÍVEL, atômica e cercada pelo claim. Só após resposta aceita. */
+/**
+ * Falha terminal VISÍVEL, atômica e cercada pelo claim. Só após resposta aceita.
+ * Usa a fronteira capturada no turno: não reabre atendimento nem toma do humano.
+ * A revisão é feita na conversa, não por um Operador com o checkpoint anterior.
+ */
 export async function registrarFechamentoInvalido(
   db: Queryable,
-  ids: { organizationId: string; jobId: string; workerId: string; acquiredAt: string; diagnostico?: DiagnosticoCheckpoint },
+  ids: { organizationId: string; jobId: string; workerId: string; acquiredAt: string; diagnostico?: DiagnosticoCheckpoint; boundary?: ServiceBoundary | null },
 ): Promise<boolean> {
+  const boundary = ids.boundary?.organization_id === ids.organizationId ? ids.boundary : null;
   const { rows } = await db.query(
     `with updated as (
        update job_queue set status='dead', locked_by=null, locked_at=null,
          last_error=$5
        where organization_id=$1 and id=$2 and status='running'
          and locked_by=$3 and locked_at=$4::timestamptz
-       returning id, organization_id
+       returning id, organization_id, contact_id
+     ), queued as (
+       update conversations c set status='pending', assignee_kind=null,
+         bot_silenced_until='infinity'::timestamptz,
+         last_handoff_at=now(), last_handoff_reason='checkpoint_invalid_after_reply',
+         active_ai_agent_id=null, active_intent=null, active_agent_set_at=null
+       from updated u
+       where c.organization_id=u.organization_id and c.contact_id=u.contact_id
+         and c.contact_id=$10::uuid
+         and c.id=$6::uuid and c.service_revision=$7::bigint
+         and c.assigned_to_user_id is null and c.status in ('open','pending','ai_handling')
+         and (c.bot_silenced_until is null or c.bot_silenced_until <= now())
+         and ($8::uuid is null or c.current_demanda_id=$8::uuid)
+         and (c.current_demanda_id is null or exists (
+           select 1 from demandas d
+           where d.id=c.current_demanda_id and d.organization_id=c.organization_id
+             and d.contact_id=c.contact_id and d.fechada_em is null
+             and ($8::uuid is null or d.revision=$9::bigint)
+         ))
+       returning c.id
      ), alert as (
        insert into agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
-       select organization_id, 'job_dead', 'critical',
+       select u.organization_id, 'job_dead', 'critical',
          'No se pudo guardar el resumen de una atención',
-         'El cliente ya recibió la respuesta. Falló el formato del resumen en dos intentos. Revise la conversación y los compromisos pendientes; no reenvíe la atención completa.',
-         'job_queue', id from updated
+         'El cliente ya recibió la respuesta. Falló el formato del resumen en dos intentos. '
+           || case when q.id is not null then 'La conversación pasó a la cola de atención humana. ' else '' end
+           || 'Revise la conversación y los compromisos pendientes; no reenvíe la atención completa.',
+         case when q.id is not null then 'conversation' else 'job_queue' end,
+         coalesce(q.id,u.id)
+       from updated u left join queued q on true
      ) select id from updated`,
     [ids.organizationId, ids.jobId, ids.workerId, ids.acquiredAt,
-      `checkpoint_invalid_after_reply: ${formatarDiagnosticoCheckpoint(ids.diagnostico)}; atendimento não repetido`],
+      `checkpoint_invalid_after_reply: ${formatarDiagnosticoCheckpoint(ids.diagnostico)}; atendimento não repetido`,
+      boundary?.conversation_id ?? null, boundary?.service_revision ?? null,
+      boundary?.demanda_id ?? null, boundary?.demanda_revision ?? null, boundary?.contact_id ?? null],
   );
   return rows.length > 0;
 }
