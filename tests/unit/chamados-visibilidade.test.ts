@@ -332,8 +332,10 @@ describe("fila grande sem exceder a URL nem perder o recorte", () => {
   const todos = Array.from({ length: 560 }, (_, i) => {
     const sufixo = i.toString(16).padStart(12, "0");
     const conversationId = `aaaaaaaa-0000-4000-9000-${sufixo}`;
+    const id = `bbbbbbbb-0000-4000-8000-${sufixo}`;
     return {
-      ...casoFixture(`bbbbbbbb-0000-4000-8000-${sufixo}`, conversationId, "Teste"),
+      ...casoFixture(id, conversationId, "Teste"),
+      id,
       conversation_id: conversationId,
       status: i % 2 === 0 ? "awaiting_human" : "resolved",
       opened_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
