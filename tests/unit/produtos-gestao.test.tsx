@@ -36,16 +36,20 @@ const produto: Produto = {
   updated_at: "2026-10-11T00:00:00Z",
 };
 const textos = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "", variantes: ["variante", "variantes"] as [string, string] };
-function montar(itens: Produto[] = [produto], podeEditar = true) {
-  render(
+function tela(itens: Produto[], podeEditar = true, busca = "") {
+  return (
     <ProdutosClient
       inicial={itens}
+      busca={busca}
       moeda="COP"
       urlsDasFotos={{}}
       podeEditar={podeEditar}
       textos={textos}
-    />,
+    />
   );
+}
+function montar(itens: Produto[] = [produto], podeEditar = true) {
+  return render(tela(itens, podeEditar));
 }
 function preencher(campo: string, valor: string) {
   fireEvent.change(screen.getByTestId(campo), { target: { value: valor } });
@@ -170,7 +174,7 @@ describe("gestão do catálogo", () => {
       woo_variant_attributes: [{ name: "Color", option: "Celeste" }],
       woo_disponivel: false, preco_cents: 1395000,
     };
-    montar([produto, rosa, celeste]);
+    const { rerender } = montar([produto, rosa, celeste]);
     const lista = screen.getByTestId("lista-produtos");
     expect(lista.children).toHaveLength(2);
     const ficha = screen.getByTestId("ficha-woo-3656");
@@ -178,11 +182,23 @@ describe("gestão do catálogo", () => {
     expect(within(ficha).getByText("2 variantes")).toBeInTheDocument();
     expect(within(ficha).getByTestId("produto-SF340-V3657")).toHaveTextContent(/14[\s.]950/);
     expect(within(ficha).getByTestId("produto-SF340-V3658")).toHaveTextContent("indisponível");
-    preencher("busca-produto", "SF340-V3658");
-    expect(lista.children).toHaveLength(1);
+    rerender(tela([rosa, celeste], true, "SF340-V3658"));
+    expect(screen.getByTestId("lista-produtos").children).toHaveLength(1);
+    expect(screen.getByTestId("busca-produto")).toHaveValue("SF340-V3658");
+    expect(ficha.querySelector("details")).toHaveAttribute("open");
     expect(within(ficha).getByText("Color: Rosa")).toBeInTheDocument();
     fireEvent.click(within(ficha).getByTestId("alternar-SF340-V3658"));
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith("/api/v1/products/celeste-id", { ativo: false }));
+  });
+
+  it("envia a busca ao catálogo e distingue ausência de resultados de catálogo vazio", () => {
+    render(tela([], true, "camera"));
+    const form = screen.getByRole("search");
+    expect(form).toHaveAttribute("action", "/app/products");
+    expect(new FormData(form as HTMLFormElement).get("q")).toBe("camera");
+    expect(screen.getByRole("button", { name: "Buscar" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Limpar" })).toHaveAttribute("href", "/app/products");
+    expect(screen.getByTestId("produtos-vazio")).toHaveTextContent("Nenhum resultado");
   });
 
   it("permite leitura da descrição sem oferecer ações de escrita ao viewer", () => {

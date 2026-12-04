@@ -3,6 +3,8 @@
 import * as React from "react";
 import { ConexaoWooCommerce } from "./_woocommerce";
 import { useRouter } from "next/navigation";
+import Form from "next/form";
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -19,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { apiClient } from "@/lib/api/client";
 import { MOEDA_PADRAO } from "@/lib/money";
-import { agruparFichas } from "@/lib/catalogo/agrupamento-woo";
+import { agruparFichas, urlDoCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { formatPrecoDoCatalogo, precoParaEdicao } from "@/lib/catalogo/preco";
 import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
 
@@ -236,12 +238,14 @@ function FotosDoProduto({ produto, urls }: { produto: Produto; urls: Record<stri
 
 export function ProdutosClient({
   inicial,
+  busca = "",
   moeda = MOEDA_PADRAO,
   urlsDasFotos,
   podeEditar,
   textos,
 }: {
   inicial: Produto[];
+  busca?: string;
   moeda?: string;
   urlsDasFotos: Record<string, string>;
   podeEditar: boolean;
@@ -249,7 +253,6 @@ export function ProdutosClient({
 }) {
   const t = useT();
   const router = useRouter();
-  const [busca, setBusca] = React.useState("");
   const [criando, setCriando] = React.useState(false);
   const [editando, setEditando] = React.useState<Produto | null>(null);
   const [excluindo, setExcluindo] = React.useState<Produto | null>(null);
@@ -303,15 +306,7 @@ export function ProdutosClient({
     }
   }
 
-  const filtrados = React.useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    return [...agruparFichas(inicial)].filter(([, linhas]) =>
-      q === "" || linhas.some((p) =>
-        [p.nome, p.codigo, p.marca ?? "", p.categoria ?? "", p.woo_parent_nome, p.woo_parent_sku]
-          .join(" ").toLowerCase().includes(q),
-      ),
-    );
-  }, [inicial, busca]);
+  const fichas = React.useMemo(() => [...agruparFichas(inicial)], [inicial]);
 
   async function salvar() {
     const corpo = doRascunho(rascunho, t);
@@ -462,13 +457,20 @@ export function ProdutosClient({
       </header>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder={t("Buscar por nome, código ou marca")}
-          className="h-9 w-full max-w-sm rounded-md border px-3 text-sm"
-          data-testid="busca-produto"
-        />
+        <Form action={urlDoCatalogo()} key={busca} role="search" className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <input
+            name="q"
+            type="search"
+            defaultValue={busca}
+            maxLength={200}
+            placeholder={t("Buscar por nome, código ou marca")}
+            aria-label={t("Buscar por nome, código ou marca")}
+            className="h-9 min-w-0 flex-1 rounded-md border px-3 text-sm sm:w-60"
+            data-testid="busca-produto"
+          />
+          <Button type="submit" variant="outline">{t("Buscar")}</Button>
+          {busca && <Button asChild variant="ghost"><Link href={urlDoCatalogo()}>{t("Limpar")}</Link></Button>}
+        </Form>
         {podeEditar ? (
           <>
             <Button
@@ -705,17 +707,17 @@ export function ProdutosClient({
         </form>
       ) : null}
 
-      {filtrados.length === 0 ? (
+      {fichas.length === 0 ? (
         <div
           className="rounded-lg border border-dashed p-8 text-center"
           data-testid="produtos-vazio"
         >
-          <p className="font-medium">{textos.vazio}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{textos.vazioDica}</p>
+          <p className="font-medium">{busca ? t("Nenhum resultado") : textos.vazio}</p>
+          {!busca && <p className="mt-1 text-sm text-muted-foreground">{textos.vazioDica}</p>}
         </div>
       ) : (
         <ul className="divide-y rounded-lg border" data-testid="lista-produtos">
-          {filtrados.map(([chave, itens]) => {
+          {fichas.map(([chave, itens]) => {
             const primeiro = itens[0]!;
             if (!chave.startsWith("woo:")) return linhaProduto(primeiro);
             const capa = itens.map((p) => p.fotos?.[0]).find((foto) => foto && urlsDasFotos[foto]);

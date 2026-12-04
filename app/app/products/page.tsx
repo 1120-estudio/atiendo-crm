@@ -1,8 +1,9 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { agruparFichas, paginarFichas, type IndiceCatalogo } from "@/lib/catalogo/agrupamento-woo";
+import { agruparFichas, paginarFichas, urlDoCatalogo, validarBuscaCatalogo, type IndiceCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { BUCKET_DAS_FOTOS, fotoPertenceAoProduto } from "@/lib/catalogo/fotos";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -33,9 +34,10 @@ export const metadata = { title: tituloNoIdiomaDaInstalacao("Produtos") };
  * atende precisa dela. Cadastrar e alterar preço é `manager`, e a rota cobra de
  * novo — a tela esconder o botão é cortesia, não autorização.
  */
-export default async function ProdutosPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+export default async function ProdutosPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string | string[] }> }) {
   const query = await searchParams;
-  const pagina = Math.max(1, Math.min(100000, Math.floor(Number(query.page)) || 1));
+  const busca = validarBuscaCatalogo(query.q);
+  const paginaSolicitada = Math.max(1, Math.min(100000, Math.floor(Number(query.page)) || 1));
   const porPagina = 100;
   const user = await requireAuth();
   const t = (texto: string) => traduzir(texto, user.idioma);
@@ -49,11 +51,13 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
   const moeda = await moedaDaOrganizacao(supabase, activeOrg.orgId);
   const indice: IndiceCatalogo[] = [];
   const lote = 500;
+  const colunasIndice = "id, origem, nome, ativo, woo_parent_id, woo_parent_nome:ficha_woocommerce->parent->>name" +
+    (busca ? ", codigo, marca, categoria, woo_parent_sku:ficha_woocommerce->parent->>sku" : "");
   // Page product families, not individual Woo rows: variants must never split
   // at a page boundary. Fetch only lightweight identity/sort fields for this pass.
   for (let inicio = 0; ; inicio += lote) {
     const { data, error } = await supabase.from("catalog_products")
-      .select("id, origem, nome, ativo, woo_parent_id, woo_parent_nome:ficha_woocommerce->parent->>name")
+      .select(colunasIndice)
       .eq("organization_id", activeOrg.orgId)
       .order("id").range(inicio, inicio + lote - 1);
     if (error) throw new Error("No se pudo leer el catálogo.", { cause: error });
@@ -62,7 +66,8 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
     if (linhas.length < lote) break;
   }
 
-  const { chaves, total: count } = paginarFichas(indice, pagina, porPagina);
+  const { chaves, total: count } = paginarFichas(indice, paginaSolicitada, porPagina, busca);
+  const pagina = Math.min(paginaSolicitada, Math.max(1, Math.ceil(count / porPagina)));
   const produtos: Produto[] = [];
   if (chaves.length > 0) {
     const sozinhos = chaves.filter((chave) => chave.startsWith("produto:")).map((chave) => chave.slice(8));
@@ -108,13 +113,14 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-    <nav aria-label={t("Páginas del catálogo")} className="mx-auto flex max-w-5xl gap-4 px-6 pt-4">
-      {pagina > 1 && <a href={`?page=${pagina - 1}`}>Anterior</a>}
+    {count > 0 && <nav aria-label={t("Páginas del catálogo")} className="mx-auto flex max-w-5xl gap-4 px-6 pt-4">
+      {pagina > 1 && <Link href={urlDoCatalogo(busca, pagina - 1)}>{t("Anterior")}</Link>}
       <span>{t("Página")} {pagina} · {count} {t("Produtos").toLocaleLowerCase()}</span>
-      {pagina * porPagina < count && <a href={`?page=${pagina + 1}`}>Siguiente</a>}
-    </nav>
+      {pagina * porPagina < count && <Link href={urlDoCatalogo(busca, pagina + 1)}>{t("Próxima")}</Link>}
+    </nav>}
     <ProdutosClient
       inicial={produtos}
+      busca={busca}
       moeda={moeda}
       urlsDasFotos={urlsDasFotos}
       podeEditar={podeEditar}
