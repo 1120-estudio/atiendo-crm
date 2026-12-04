@@ -143,6 +143,12 @@ export interface Produto {
   /** Caminhos em `catalog-photos`, na ordem da tela (migration 0390). */
   fotos: string[];
   updated_at: string;
+  /** Read-only WooCommerce identity used by the grouped catalog screen. */
+  woo_parent_id?: number | string | null;
+  woo_parent_nome?: string | null;
+  woo_parent_sku?: string | null;
+  woo_disponivel?: boolean | null;
+  woo_variant_attributes?: Array<{ name?: string; option?: string }> | null;
 }
 
 /** As colunas que a tela e a rota leem — uma lista, não duas. */

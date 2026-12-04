@@ -4,10 +4,40 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { audit } from "@/lib/audit";
-import { BUCKET_DAS_FOTOS, extensaoDe, farejarTipo, TAMANHO_MAXIMO_DA_FOTO } from "@/lib/catalogo/fotos";
+import { BUCKET_DAS_FOTOS, extensaoDe, farejarTipo, fotoPertenceAoProduto, TAMANHO_MAXIMO_DA_FOTO } from "@/lib/catalogo/fotos";
 import { apagarDoBucket } from "@/lib/catalogo/fotos-no-bucket";
 import { buscarSeguro, jsonLimitado } from "./http";
 import { mapearProduto, produtoWooSchema, type ProdutoWoo } from "./contrato";
+
+const fotosPreparadasSchema = z.record(z.string(), z.string());
+// El vínculo se valida en buscarSeguro. No dejar que una URL de foto malformada
+// invalide la respuesta entera antes de procesar los datos de venta.
+const fotoWooParaSync = produtoWooSchema.shape.images.unwrap().element.extend({ src: z.string() });
+const produtoWooParaSync = produtoWooSchema.extend({ images: z.array(fotoWooParaSync).default([]) });
+
+async function prepararFoto(
+  db: ReturnType<typeof createAdminClient>, orgId: string, id: string, src: string,
+): Promise<string> {
+  const response = await buscarSeguro(src);
+  if (!response.body) throw new Error("foto_vazia");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = []; let size = 0;
+  try {
+    while (true) {
+      const r = await reader.read(); if (r.done) break;
+      size += r.value.length; if (size > TAMANHO_MAXIMO_DA_FOTO) throw new Error("foto_maior_5mb");
+      chunks.push(r.value);
+    }
+  } finally { await reader.cancel(); }
+  const bytes = Buffer.concat(chunks); const tipo = farejarTipo(bytes);
+  if (!tipo) throw new Error("formato_foto_invalido");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const fileId = `${hash.slice(0,8)}-${hash.slice(8,12)}-${hash.slice(12,16)}-${hash.slice(16,20)}-${hash.slice(20,32)}`;
+  const path = `${orgId}/${id}/${fileId}.${extensaoDe(tipo)}`;
+  const upload = await db.storage.from(BUCKET_DAS_FOTOS).upload(path, bytes, { contentType: tipo });
+  if (upload.error && !/already exists/i.test(upload.error.message) && String((upload.error as { statusCode?: string }).statusCode) !== "409") throw new Error("upload_foto_falhou");
+  return path;
+}
 
 export async function sincronizarWoo(orgId: string): Promise<boolean> {
   const db = createAdminClient();
@@ -33,7 +63,8 @@ export async function sincronizarWoo(orgId: string): Promise<boolean> {
     // Reject price units that disagree with the organization's catalogue.
     const settings = z.array(z.object({ id: z.string(), value: z.unknown() })).parse(await get("settings/general"));
     if (settings.find(s => s.id === "woocommerce_currency")?.value !== org.currency) throw new Error("moeda_da_loja_diferente");
-    const produtos = z.array(produtoWooSchema).parse(await get(`products?per_page=5&page=${c.page}&orderby=id&order=asc&status=any`));
+    const produtos = z.array(produtoWooParaSync).parse(await get(`products?per_page=5&page=${c.page}&orderby=id&order=asc&status=any`));
+    let galeriasPendentes = 0;
     const save = async (p: ProdutoWoo, pai?: ProdutoWoo) => {
       const mapped = mapearProduto(p, org.currency, pai);
       if (mapped.codigo.length > 60) throw new Error("sku_muito_longo");
@@ -45,43 +76,52 @@ export async function sincronizarWoo(orgId: string): Promise<boolean> {
       }
       const old = found.data;
       const id = old?.id ?? randomUUID();
-      const variationImage = produtoWooSchema.shape.images.unwrap().element.safeParse(p.image);
+      const variationImage = fotoWooParaSync.safeParse(p.image);
       const images = p.images.length ? p.images : variationImage.success ? [variationImage.data] : pai?.images ?? [];
       mapped.ficha_woocommerce.images = images;
-      let fotos: string[] = old?.fotos ?? [];
-      const previous = old?.ficha_woocommerce as { images?: unknown } | null;
-      if (JSON.stringify(previous?.images) !== JSON.stringify(images) || (!fotos.length && images.length > 0)) {
-        fotos = [];
+      const fotosAnteriores: string[] = old?.fotos ?? [];
+      let fotos = fotosAnteriores;
+      const previous = old?.ficha_woocommerce as { images?: unknown; orbit_media_pending?: unknown } | null;
+      const leuPendentes = fotosPreparadasSchema.safeParse(previous?.orbit_media_pending);
+      const fotosPreparadas = leuPendentes.success ? leuPendentes.data : {};
+      let pendentes: Record<string, string> | null = null;
+      if (leuPendentes.success || JSON.stringify(previous?.images) !== JSON.stringify(images) || (!fotos.length && images.length > 0)) {
+        const prontas: Record<string, string> = {};
+        const novas: string[] = [];
+        let falhou = false;
         for (const image of images) {
-          const response = await buscarSeguro(image.src);
-          if (!response.body) throw new Error("foto_vazia");
-          const reader = response.body.getReader();
-          const chunks: Uint8Array[] = []; let size = 0;
+          const chave = createHash("sha256").update(JSON.stringify([image.id, image.src])).digest("hex");
+          const preparada = prontas[chave] ?? fotosPreparadas[chave];
           try {
-            while (true) {
-              const r = await reader.read(); if (r.done) break;
-              size += r.value.length; if (size > TAMANHO_MAXIMO_DA_FOTO) throw new Error("foto_maior_5mb");
-              chunks.push(r.value);
-            }
-          } finally { await reader.cancel(); }
-          const bytes = Buffer.concat(chunks); const tipo = farejarTipo(bytes);
-          if (!tipo) throw new Error("formato_foto_invalido");
-          const hash = createHash("sha256").update(bytes).digest("hex");
-          const fileId = `${hash.slice(0,8)}-${hash.slice(8,12)}-${hash.slice(12,16)}-${hash.slice(16,20)}-${hash.slice(20,32)}`;
-          const path = `${orgId}/${id}/${fileId}.${extensaoDe(tipo)}`;
-          const upload = await db.storage.from(BUCKET_DAS_FOTOS).upload(path, bytes, { contentType: tipo });
-          if (upload.error && !/already exists/i.test(upload.error.message) && String((upload.error as { statusCode?: string }).statusCode) !== "409") throw new Error("upload_foto_falhou");
-          fotos.push(path);
+            const path = preparada && fotoPertenceAoProduto(preparada, orgId, id)
+              ? preparada : await prepararFoto(db, orgId, id, image.src);
+            prontas[chave] = path;
+            novas.push(path);
+          } catch {
+            // Una foto no obliga a repetir el lote ni retrasa el precio hasta otro ciclo.
+            falhou = true;
+          }
+        }
+        if (falhou) {
+          // Conservar la galería publicada y recuperar únicamente los archivos pendientes
+          // en el siguiente ciclo normal. No guardar mensajes ni URLs del error remoto.
+          pendentes = prontas;
+          galeriasPendentes++;
+        } else {
+          fotos = novas;
         }
       }
       const { error } = await db.from("catalog_products").upsert({
         ...mapped, id, organization_id: orgId,
         ativo: p.status === "publish" && (!pai || pai.status === "publish") ? old?.ativo ?? false : false,
         descricao: old && c.preservar_conteudo ? old.descricao : mapped.descricao,
+        ficha_woocommerce: { ...mapped.ficha_woocommerce, orbit_media_pending: pendentes },
         fotos, woo_seen_at: new Date().toISOString(),
       }, { onConflict: "id" });
       if (error) throw new Error(error.code === "23505" ? "conflito_sku" : "gravar_produto_falhou");
-      await apagarDoBucket(orgId, id, (old?.fotos ?? []).filter((path: string) => !fotos.includes(path)), randomUUID());
+      const vivas = new Set([...fotos, ...Object.values(pendentes ?? {})]);
+      const anteriores = new Set([...fotosAnteriores, ...Object.values(fotosPreparadas)]);
+      await apagarDoBucket(orgId, id, [...anteriores].filter(path => !vivas.has(path)), randomUUID());
     };
     for (const p of produtos) {
       if (p.type === "variable") {
@@ -89,7 +129,7 @@ export async function sincronizarWoo(orgId: string): Promise<boolean> {
         let page = 1;
         while (true) {
           const raw = await get(`products/${p.id}/variations?per_page=100&page=${page}`);
-          const variants = z.array(produtoWooSchema).parse(raw);
+          const variants = z.array(produtoWooParaSync).parse(raw);
           if (!variants.length) break;
           for (const v of variants) await save(v, p);
           page++;
@@ -107,7 +147,9 @@ export async function sincronizarWoo(orgId: string): Promise<boolean> {
       ...(done ? { last_success_at: new Date().toISOString(), cycle_started_at: new Date().toISOString(), processed: 0 } : {}),
       next_run_at: new Date(Date.now() + (done ? 15 * 60_000 : 0)).toISOString(),
     });
-    await audit({ organizationId: orgId, actorUserId: null, action: "woocommerce.synced", resourceType: "catalog_products", requestId: randomUUID() });
+    await audit({ organizationId: orgId, actorUserId: null, action: "woocommerce.synced", resourceType: "catalog_products", requestId: randomUUID(),
+      ...(galeriasPendentes > 0 ? { metadata: { galleries_pending: galeriasPendentes } } : {}),
+    });
     return true;
   } catch (e) {
     // Persist only known, non-secret error codes; never remote bodies or credentials.

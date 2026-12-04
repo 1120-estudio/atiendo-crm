@@ -3,6 +3,8 @@
 import * as React from "react";
 import { ConexaoWooCommerce } from "./_woocommerce";
 import { useRouter } from "next/navigation";
+import Form from "next/form";
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
@@ -19,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { apiClient } from "@/lib/api/client";
 import { MOEDA_PADRAO } from "@/lib/money";
+import { agruparFichas, urlDoCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { formatPrecoDoCatalogo, precoParaEdicao } from "@/lib/catalogo/preco";
 import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
 
@@ -27,6 +30,7 @@ interface Textos {
   subtitulo: string;
   vazio: string;
   vazioDica: string;
+  variantes: [string, string];
 }
 
 interface ResumoDaImportacao {
@@ -234,12 +238,14 @@ function FotosDoProduto({ produto, urls }: { produto: Produto; urls: Record<stri
 
 export function ProdutosClient({
   inicial,
+  busca = "",
   moeda = MOEDA_PADRAO,
   urlsDasFotos,
   podeEditar,
   textos,
 }: {
   inicial: Produto[];
+  busca?: string;
   moeda?: string;
   urlsDasFotos: Record<string, string>;
   podeEditar: boolean;
@@ -247,7 +253,6 @@ export function ProdutosClient({
 }) {
   const t = useT();
   const router = useRouter();
-  const [busca, setBusca] = React.useState("");
   const [criando, setCriando] = React.useState(false);
   const [editando, setEditando] = React.useState<Produto | null>(null);
   const [excluindo, setExcluindo] = React.useState<Produto | null>(null);
@@ -301,13 +306,7 @@ export function ProdutosClient({
     }
   }
 
-  const filtrados = React.useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    if (q === "") return inicial;
-    return inicial.filter((p) =>
-      [p.nome, p.codigo, p.marca ?? "", p.categoria ?? ""].join(" ").toLowerCase().includes(q),
-    );
-  }, [inicial, busca]);
+  const fichas = React.useMemo(() => [...agruparFichas(inicial)], [inicial]);
 
   async function salvar() {
     const corpo = doRascunho(rascunho, t);
@@ -365,6 +364,90 @@ export function ProdutosClient({
     }
   }
 
+  function linhaProduto(p: Produto, variante = false) {
+    const opcoes = (p.woo_variant_attributes ?? []).flatMap(({ name, option }) =>
+      option?.trim() ? [name?.trim() ? `${name}: ${option}` : option] : [],
+    );
+    const titulo = variante && opcoes.length > 0 ? opcoes.join(" · ") : p.nome;
+    const capa = p.fotos?.[0] ? urlsDasFotos[p.fotos[0]] : undefined;
+    return (
+      <li key={p.id} data-testid={`produto-${p.codigo}`}>
+        <div className="flex flex-wrap items-center gap-4 p-3">
+          {capa ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={capa} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            <p
+              className={`truncate font-medium ${p.ativo ? "" : "text-muted-foreground line-through"}`}
+            >
+              {titulo}
+            </p>
+            {!variante && p.descricao ? (
+              <p className="mt-2 text-sm whitespace-pre-line text-muted-foreground">
+                {p.descricao}
+              </p>
+            ) : null}
+            <p className="text-xs text-muted-foreground">
+              {p.codigo}
+              {p.marca ? ` · ${p.marca}` : ""}
+              {p.woo_disponivel === false
+                ? ` · ${t("indisponível")}`
+                : p.controla_estoque
+                ? ` · ${p.quantidade} ${t("em estoque")}`
+                : ` · ${t("sem controle de estoque")}`}
+            </p>
+          </div>
+          <span className="shrink-0 font-medium tabular-nums">
+            {formatPrecoDoCatalogo(p.preco_cents, p.moeda)}
+          </span>
+          {podeEditar ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={salvando}
+                onClick={() => editar(p)}
+                data-testid={`editar-${p.codigo}`}
+              >
+                {t("Editar")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setFotosAbertas((v) => (v === p.id ? null : p.id))}
+                aria-expanded={fotosAbertas === p.id}
+                data-testid={`abrir-fotos-${p.codigo}`}
+              >
+                {t("Fotos")} ({p.fotos?.length ?? 0})
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                onClick={() => setExcluindo(p)}
+                data-testid={`excluir-${p.codigo}`}
+              >
+                {t("Excluir")}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void alternarAtivo(p)}
+                data-testid={`alternar-${p.codigo}`}
+              >
+                {t(p.ativo ? "Desativar" : "Reativar")}
+              </Button>
+            </>
+          ) : null}
+        </div>
+        {podeEditar && fotosAbertas === p.id ? (
+          <FotosDoProduto produto={p} urls={urlsDasFotos} />
+        ) : null}
+      </li>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-5xl p-6" data-testid="tela-produtos">
       {podeEditar && <ConexaoWooCommerce />}
@@ -374,13 +457,20 @@ export function ProdutosClient({
       </header>
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder={t("Buscar por nome, código ou marca")}
-          className="h-9 w-full max-w-sm rounded-md border px-3 text-sm"
-          data-testid="busca-produto"
-        />
+        <Form action={urlDoCatalogo()} key={busca} role="search" className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+          <input
+            name="q"
+            type="search"
+            defaultValue={busca}
+            maxLength={200}
+            placeholder={t("Buscar por nome, código ou marca")}
+            aria-label={t("Buscar por nome, código ou marca")}
+            className="h-9 min-w-0 flex-1 rounded-md border px-3 text-sm sm:w-60"
+            data-testid="busca-produto"
+          />
+          <Button type="submit" variant="outline">{t("Buscar")}</Button>
+          {busca && <Button asChild variant="ghost"><Link href={urlDoCatalogo()}>{t("Limpar")}</Link></Button>}
+        </Form>
         {podeEditar ? (
           <>
             <Button
@@ -617,90 +707,46 @@ export function ProdutosClient({
         </form>
       ) : null}
 
-      {filtrados.length === 0 ? (
+      {fichas.length === 0 ? (
         <div
           className="rounded-lg border border-dashed p-8 text-center"
           data-testid="produtos-vazio"
         >
-          <p className="font-medium">{textos.vazio}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{textos.vazioDica}</p>
+          <p className="font-medium">{busca ? t("Nenhum resultado") : textos.vazio}</p>
+          {!busca && <p className="mt-1 text-sm text-muted-foreground">{textos.vazioDica}</p>}
         </div>
       ) : (
         <ul className="divide-y rounded-lg border" data-testid="lista-produtos">
-          {filtrados.map((p) => {
-            const capa = p.fotos?.[0] ? urlsDasFotos[p.fotos[0]] : undefined;
+          {fichas.map(([chave, itens]) => {
+            const primeiro = itens[0]!;
+            if (!chave.startsWith("woo:")) return linhaProduto(primeiro);
+            const capa = itens.map((p) => p.fotos?.[0]).find((foto) => foto && urlsDasFotos[foto]);
+            const nome = primeiro.woo_parent_nome?.trim() || primeiro.nome;
             return (
-              <li key={p.id} data-testid={`produto-${p.codigo}`}>
-                <div className="flex flex-wrap items-center gap-4 p-3">
-                  {capa ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={capa} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
-                  ) : null}
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className={`truncate font-medium ${p.ativo ? "" : "text-muted-foreground line-through"}`}
-                    >
-                      {p.nome}
-                    </p>
-                    {p.descricao ? (
-                      <p className="mt-2 text-sm whitespace-pre-line text-muted-foreground">
-                        {p.descricao}
-                      </p>
-                    ) : null}
-                    <p className="text-xs text-muted-foreground">
-                      {p.codigo}
-                      {p.marca ? ` · ${p.marca}` : ""}
-                      {p.controla_estoque
-                        ? ` · ${p.quantidade} ${t("em estoque")}`
-                        : ` · ${t("sem controle de estoque")}`}
-                    </p>
-                  </div>
-                  <span className="shrink-0 font-medium tabular-nums">
-                    {formatPrecoDoCatalogo(p.preco_cents, p.moeda)}
-                  </span>
-                  {podeEditar ? (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={salvando}
-                        onClick={() => editar(p)}
-                        data-testid={`editar-${p.codigo}`}
-                      >
-                        {t("Editar")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setFotosAbertas((v) => (v === p.id ? null : p.id))}
-                        aria-expanded={fotosAbertas === p.id}
-                        data-testid={`abrir-fotos-${p.codigo}`}
-                      >
-                        {t("Fotos")} ({p.fotos?.length ?? 0})
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive"
-                        onClick={() => setExcluindo(p)}
-                        data-testid={`excluir-${p.codigo}`}
-                      >
-                        {t("Excluir")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void alternarAtivo(p)}
-                        data-testid={`alternar-${p.codigo}`}
-                      >
-                        {t(p.ativo ? "Desativar" : "Reativar")}
-                      </Button>
-                    </>
-                  ) : null}
-                </div>
-                {podeEditar && fotosAbertas === p.id ? (
-                  <FotosDoProduto produto={p} urls={urlsDasFotos} />
-                ) : null}
+              <li key={chave} data-testid={`ficha-woo-${chave.slice(4)}`}>
+                <details open={busca.trim() !== "" ? true : undefined}>
+                  <summary className="cursor-pointer list-none p-3 [&::-webkit-details-marker]:hidden">
+                    <span className="inline-flex w-full items-center gap-3 align-middle">
+                      {capa ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={urlsDasFotos[capa]} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" />
+                      ) : null}
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{nome}</span>
+                        {primeiro.woo_parent_sku ? (
+                          <span className="text-xs text-muted-foreground">{primeiro.woo_parent_sku}</span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs">
+                        {itens.length} {textos.variantes[itens.length === 1 ? 0 : 1]}
+                      </span>
+                      <span aria-hidden="true">⌄</span>
+                    </span>
+                  </summary>
+                  <ul className="divide-y border-t bg-muted/20">
+                    {itens.map((p) => linhaProduto(p, true))}
+                  </ul>
+                </details>
               </li>
             );
           })}

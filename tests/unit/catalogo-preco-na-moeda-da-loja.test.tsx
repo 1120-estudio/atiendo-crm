@@ -63,7 +63,7 @@ function produto(over: Partial<Produto> = {}): Produto {
   };
 }
 
-const TEXTOS = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "" };
+const TEXTOS = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "", variantes: ["variação", "variações"] as [string, string] };
 
 function montar(itens: Produto[]) {
   render(<ProdutosClient inicial={itens} urlsDasFotos={{}} podeEditar={false} textos={TEXTOS} />);
