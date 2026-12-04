@@ -35,7 +35,7 @@ const produto: Produto = {
   fotos: [],
   updated_at: "2026-10-11T00:00:00Z",
 };
-const textos = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "" };
+const textos = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "", variantes: ["variante", "variantes"] as [string, string] };
 function montar(itens: Produto[] = [produto], podeEditar = true) {
   render(
     <ProdutosClient
@@ -175,7 +175,7 @@ describe("gestão do catálogo", () => {
     expect(lista.children).toHaveLength(2);
     const ficha = screen.getByTestId("ficha-woo-3656");
     expect(within(ficha).getByText("Mini cámara")).toBeInTheDocument();
-    expect(within(ficha).getByText("2 variações")).toBeInTheDocument();
+    expect(within(ficha).getByText("2 variantes")).toBeInTheDocument();
     expect(within(ficha).getByTestId("produto-SF340-V3657")).toHaveTextContent(/14[\s.]950/);
     expect(within(ficha).getByTestId("produto-SF340-V3658")).toHaveTextContent("indisponível");
     preencher("busca-produto", "SF340-V3658");

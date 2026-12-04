@@ -28,7 +28,7 @@ interface Textos {
   subtitulo: string;
   vazio: string;
   vazioDica: string;
-  variantes?: [string, string];
+  variantes: [string, string];
 }
 
 interface ResumoDaImportacao {
@@ -736,7 +736,7 @@ export function ProdutosClient({
                         ) : null}
                       </span>
                       <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs">
-                        {itens.length} {(textos.variantes ?? ["variação", "variações"])[itens.length === 1 ? 0 : 1]}
+                        {itens.length} {textos.variantes[itens.length === 1 ? 0 : 1]}
                       </span>
                       <span aria-hidden="true">⌄</span>
                     </span>
