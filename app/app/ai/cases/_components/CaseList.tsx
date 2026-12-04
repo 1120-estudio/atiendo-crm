@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatDistanceToNowStrict } from "date-fns";
 
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,7 +29,7 @@ export function CaseList() {
   // quebra com "Cannot read properties of null".
   const idDaUrl = useSearchParams()?.get("caso") ?? null;
   const [selectedId, setSelectedId] = useState<string | null>(idDaUrl);
-  const { data, isLoading } = useCases(tab);
+  const { data, isLoading, isError, isFetching, refetch } = useCases(tab);
 
   return (
     <div className="flex min-h-0 flex-1 gap-6">
@@ -44,6 +45,13 @@ export function CaseList() {
           <div className="space-y-2">
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-16 w-full" />
+          </div>
+        ) : isError ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center" role="alert">
+            <p className="text-sm font-medium">{t("Falha ao carregar os casos.")}</p>
+            <Button type="button" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+              {t("Tentar novamente")}
+            </Button>
           </div>
         ) : !data || data.cases.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">

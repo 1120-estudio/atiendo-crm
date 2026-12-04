@@ -66,12 +66,14 @@ interface Consulta {
  * este arquivo verde no dia em que o recorte sumisse — que é exatamente o
  * defeito medido aqui.
  */
-function bancoFake(tabelas: Record<string, Linha[]>) {
+function bancoFake(tabelas: Record<string, Linha[]>, opts: { falhaContagem?: boolean } = {}) {
   const consultas: Consulta[] = [];
 
   function from(tabela: string) {
     const consulta: Consulta = { tabela, colunas: "", eqs: [], ins: [] };
     let contagem = false;
+    let intervalo: [number, number] | undefined;
+    const ordenacao: Array<[string, boolean]> = [];
 
     const linhas = () =>
       (tabelas[tabela] ?? []).filter(
@@ -79,10 +81,25 @@ function bancoFake(tabelas: Record<string, Linha[]>) {
           consulta.eqs.every(([coluna, valor]) => linha[coluna] === valor) &&
           consulta.ins.every(([coluna, valores]) => valores.includes(linha[coluna])),
       );
-    const resultado = () =>
-      contagem
-        ? { data: null, count: linhas().length, error: null }
-        : { data: linhas(), count: null, error: null };
+    const resultado = () => {
+      if (consulta.ins.some(([, ids]) => ids.length > 100)) {
+        return { data: null, count: null, error: { message: "URI too long" } };
+      }
+      if (contagem) return opts.falhaContagem
+        ? { data: null, count: null, error: { message: "contagem indisponível" } }
+        : { data: null, count: linhas().length, error: null };
+      const ordenadas = linhas().sort((a, b) => {
+        for (const [coluna, crescente] of ordenacao) {
+          const diff = String(a[coluna] ?? "").localeCompare(String(b[coluna] ?? ""));
+          if (diff) return crescente ? diff : -diff;
+        }
+        return 0;
+      });
+      return {
+        data: intervalo ? ordenadas.slice(intervalo[0], intervalo[1] + 1) : ordenadas,
+        count: null, error: null,
+      };
+    };
 
     const cadeia = {
       select(colunas: string, opts?: { count?: string; head?: boolean }) {
@@ -99,7 +116,14 @@ function bancoFake(tabelas: Record<string, Linha[]>) {
         consulta.ins.push([coluna, valores]);
         return cadeia;
       },
-      order: () => cadeia,
+      order(coluna: string, opts?: { ascending?: boolean }) {
+        ordenacao.push([coluna, opts?.ascending ?? true]);
+        return cadeia;
+      },
+      range(de: number, ate: number) {
+        intervalo = [de, ate];
+        return cadeia;
+      },
       limit: () => cadeia,
       maybeSingle: async () => ({ data: linhas()[0] ?? null, error: null }),
       then: (aceita: (valor: unknown) => unknown) => Promise.resolve(resultado()).then(aceita),
@@ -301,5 +325,50 @@ describe("conversasVisiveisDosCasos pergunta ao banco quem vê o quê", () => {
 
     expect(await conversasVisiveisDosCasos(cliente, ORG)).toEqual([]);
     expect(consultas.map((c) => c.tabela)).not.toContain("conversations");
+  });
+});
+
+describe("fila grande sem exceder a URL nem perder o recorte", () => {
+  const todos = Array.from({ length: 560 }, (_, i) => {
+    const sufixo = i.toString(16).padStart(12, "0");
+    const conversationId = `aaaaaaaa-0000-4000-9000-${sufixo}`;
+    return {
+      ...casoFixture(`bbbbbbbb-0000-4000-8000-${sufixo}`, conversationId, "Teste"),
+      conversation_id: conversationId,
+      status: i % 2 === 0 ? "awaiting_human" : "resolved",
+      opened_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+    };
+  });
+
+  it("carrega abertos e concluídos de todos os lotes e mantém o limite global", async () => {
+    const visiveis = todos.filter((_, i) => i % 8 !== 0);
+    const { cliente, consultas } = bancoFake({
+      agent_cases: todos,
+      conversations: visiveis.map((row) => ({ id: row.conversation_id, organization_id: ORG })),
+    });
+    const ids = await conversasVisiveisDosCasos(cliente, ORG);
+    expect(ids).toHaveLength(490);
+    const abertos = await listarChamados(cliente, ORG, { estado: "abertos", visiveisPara: ids });
+    const concluidos = await listarChamados(cliente, ORG, { estado: "fechados", visiveisPara: ids, limite: 3 });
+    expect(abertos.abertos).toBe(210);
+    expect(abertos.chamados).toHaveLength(210);
+    expect(concluidos.abertos).toBe(210);
+    expect(concluidos.chamados.map((c) => c.id)).toEqual([todos[559]!.id, todos[557]!.id, todos[555]!.id]);
+    expect(consultas.flatMap((q) => q.ins).every(([, valores]) => valores.length <= 100)).toBe(true);
+  });
+
+  it("não perde casos quando um único lote tem mais de uma página de linhas", async () => {
+    const comMesmaConversa = todos.map((c) => ({ ...c, conversation_id: CONV_MINHA, status: "resolved" }));
+    const { cliente } = bancoFake({ agent_cases: comMesmaConversa });
+    const r = await listarChamados(cliente, ORG, { estado: "fechados", visiveisPara: [CONV_MINHA] });
+    expect(r.chamados).toHaveLength(560);
+    expect(r.chamados.at(-1)?.id).toBe(todos[0]!.id);
+  });
+
+  it("não apresenta total zero quando a contagem falha", async () => {
+    const { cliente } = bancoFake({ agent_cases: todos }, { falhaContagem: true });
+    await expect(listarChamados(cliente, ORG, {
+      estado: "abertos", visiveisPara: [todos[2]!.conversation_id],
+    })).rejects.toThrow("contagem indisponível");
   });
 });

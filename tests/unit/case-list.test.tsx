@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import type * as UseCasesModule from "@/hooks/ai/useCases";
@@ -72,5 +72,15 @@ describe("CaseList", () => {
 
     expect(screen.getByText("Nenhum caso aberto")).toBeInTheDocument();
     expect(screen.getByText(/quando a ia precisar de você/i)).toBeInTheDocument();
+  });
+
+  it("distingue erro de uma fila vazia e oferece uma nova tentativa", () => {
+    const refetch = vi.fn();
+    useCasesMock.mockReturnValue({ isLoading: false, isError: true, refetch });
+    render(wrap(<CaseList />));
+    expect(screen.getByRole("alert")).toHaveTextContent("Falha ao carregar os casos.");
+    expect(screen.queryByText("Nenhum caso aberto")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(refetch).toHaveBeenCalledOnce();
   });
 });
