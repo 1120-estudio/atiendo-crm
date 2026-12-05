@@ -2,8 +2,10 @@
 
 import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 import { formatDistanceToNowStrict } from "date-fns";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCase } from "@/hooks/ai/useCases";
 import { STATUS_BADGE_VARIANT, STATUS_LABEL, caseEventLabel } from "@/lib/ai/case-copy";
@@ -11,10 +13,15 @@ import { useT } from "@/hooks/i18n/useT";
 import { CaseChatPanel } from "./CaseChatPanel";
 import { CaseReplyPanel } from "./CaseReplyPanel";
 
-export function CaseDetail({ caseId }: { caseId: string | null }) {
+export function CaseDetail({
+  caseId, conversationHref,
+}: {
+  caseId: string | null;
+  conversationHref?: (conversationId: string) => string;
+}) {
   const localeDaData = useLocaleDeData();
   const t = useT();
-  const { data, isLoading } = useCase(caseId);
+  const { data, isLoading, isError, isFetching, refetch } = useCase(caseId);
 
   if (caseId === null) {
     return (
@@ -25,6 +32,16 @@ export function CaseDetail({ caseId }: { caseId: string | null }) {
     );
   }
 
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-center" role="alert">
+        <p className="text-sm font-medium">{t("Falha ao carregar o caso.")}</p>
+        <Button type="button" variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+          {t("Tentar novamente")}
+        </Button>
+      </div>
+    );
+  }
   if (isLoading || !data) {
     return (
       <div className="space-y-3">
@@ -54,6 +71,13 @@ export function CaseDetail({ caseId }: { caseId: string | null }) {
             </Badge>
           ) : null}
           <Badge variant={STATUS_BADGE_VARIANT[data.status]}>{t(STATUS_LABEL[data.status])}</Badge>
+          {conversationHref && data.conversation_id ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href={conversationHref(data.conversation_id)} scroll={false} prefetch={false}>
+                {t("Abrir conversa")}
+              </Link>
+            </Button>
+          ) : null}
         </div>
       </header>
 

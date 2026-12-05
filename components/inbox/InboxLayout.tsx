@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/hooks/i18n/useT";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/auth/AuthProvider";
@@ -122,13 +122,14 @@ function parseFilterParam(v: string | null): InboxTab {
   return v && FILTER_TABS.includes(v as InboxTab) ? (v as InboxTab) : "unassigned";
 }
 
-interface InboxLayoutProps {
+export interface InboxLayoutProps {
   initialSelectedId?: string | null;
   /** Rascunho sugerido por integração (issue #1611) — `null` é o caso comum. */
   rascunho?: AvisoDeRascunho | null;
+  workspaceNav?: ReactNode;
 }
 
-export function InboxLayout({ initialSelectedId = null, rascunho = null }: InboxLayoutProps = {}) {
+export function InboxLayout({ initialSelectedId = null, rascunho = null, workspaceNav }: InboxLayoutProps = {}) {
   const t = useT();
   const { activeOrg, user } = useAuth();
   const supportReadonly = user.support?.access_mode === "support_readonly";
@@ -440,6 +441,7 @@ export function InboxLayout({ initialSelectedId = null, rascunho = null }: Inbox
           "grid h-[calc(100dvh-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))] w-full grid-cols-1 md:grid-cols-[300px_1fr] xl:grid-cols-[272px_1fr_296px] 2xl:grid-cols-[300px_1fr_320px]",
           selectedId &&
             "fixed inset-x-0 top-[var(--inbox-viewport-top,0px)] z-40 h-[var(--inbox-viewport-height,100dvh)] bg-background md:static md:z-auto md:h-[calc(100dvh-3.5rem-var(--space-6)-max(var(--space-6),var(--rodape-ocupado,0px)))]",
+          workspaceNav && "grid-rows-[auto_minmax(0,1fr)]",
         )}
       /*
        * O ESTADO DO TEMPO REAL, LEGÍVEL DE FORA — mesmo par que o dossiê do lead
@@ -464,6 +466,7 @@ export function InboxLayout({ initialSelectedId = null, rascunho = null }: Inbox
       data-realtime-status={listQ.realtimeStatus}
       data-refetch-divergencias={listQ.seguranca?.divergencias ?? 0}
     >
+      {workspaceNav ? <div className="col-span-full">{workspaceNav}</div> : null}
       {/*
         NO CELULAR, UMA COISA POR VEZ.
 
