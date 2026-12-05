@@ -190,7 +190,7 @@ export const OK_KINDS = new Set(["sent", "already_sent", "queued"]);
  */
 export function instrucaoDeBolhas(ligado: boolean): string {
   return ligado
-    ? "Escreva cada resposta numa ÚNICA chamada de send_message. Resposta curta vai num parágrafo só; quando ela tiver mais de uma ideia (apresentar uma opção, pedir dados, resumir o que foi combinado), use parágrafos curtos separados por uma linha em branco — o sistema entrega cada parágrafo como uma mensagem, em ordem e com a pausa de quem digita, como uma pessoa no WhatsApp. Nunca chame send_message mais de uma vez no mesmo turno: mensagens enviadas juntas podem chegar fora de ordem."
+    ? "Usa una sola llamada a send_message por turno. Si la respuesta es breve, escribe un solo párrafo. Cuando haga falta separar ideas, usa párrafos cortos separados por una línea en blanco. El sistema los entrega como mensajes en orden; varias llamadas a send_message pueden desordenarlos."
     : "";
 }
 

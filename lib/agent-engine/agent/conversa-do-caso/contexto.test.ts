@@ -61,8 +61,8 @@ describe("montarBlocoDeDados — o texto do cliente é DADO, não instrução", 
     const bloco = montarBlocoDeDados(
       dados({ depoisDaAbertura: [{ de: "nos", quando: DEPOIS, texto: "Vou confirmar com a equipe" }] }),
     );
-    const cabecalho = bloco.indexOf("--- depois que o caso foi aberto ---");
-    expect(cabecalho).toBeGreaterThan(bloco.indexOf("--- o que originou o caso ---"));
+    const cabecalho = bloco.indexOf("--- después de abrir el caso ---");
+    expect(cabecalho).toBeGreaterThan(bloco.indexOf("--- qué originó el caso ---"));
     expect(bloco.indexOf("Vou confirmar com a equipe")).toBeGreaterThan(cabecalho);
   });
 
@@ -82,7 +82,7 @@ describe("montarBlocoDeDados — o texto do cliente é DADO, não instrução", 
     // `2026-03-10T12:00:00Z` é 09:00 em São Paulo. O comentário de
     // `get-lead-context.ts` registra o defeito medido em produção com UTC cru.
     const bloco = montarBlocoDeDados(dados());
-    expect(bloco).toContain("10/03 às 09:00");
+    expect(bloco).toContain("10/03 a las 09:00");
     expect(bloco).not.toContain("12:00");
   });
 
@@ -90,14 +90,14 @@ describe("montarBlocoDeDados — o texto do cliente é DADO, não instrução", 
     // Sem esta recíproca, um `rotuloLocal` que ignorasse o fuso e usasse o do
     // processo passaria no caso acima sempre que a máquina fosse de São Paulo.
     const bloco = montarBlocoDeDados(dados({ fuso: "America/Manaus" }));
-    expect(bloco).toContain("10/03 às 08:00");
+    expect(bloco).toContain("10/03 a las 08:00");
   });
 
   it("caso obsoleto acrescenta o aviso", () => {
     expect(montarBlocoDeDados(dados({ casoObsoleto: true }))).toContain(
-      "encerrado e reaberto",
+      "se cerró y se volvió a abrir",
     );
-    expect(montarBlocoDeDados(dados())).not.toContain("encerrado e reaberto");
+    expect(montarBlocoDeDados(dados())).not.toContain("se cerró y se volvió a abrir");
   });
 
   it("contato bloqueado acrescenta o aviso — e a consulta continua acontecendo", () => {
@@ -105,7 +105,7 @@ describe("montarBlocoDeDados — o texto do cliente é DADO, não instrução", 
     // entender quem pediu para sair. O que muda é o modelo saber que nada pode
     // ser enviado antes de sugerir "mande uma mensagem dizendo que…".
     const bloco = montarBlocoDeDados(dados({ contatoBloqueado: true }));
-    expect(bloco).toContain("pediu para não receber mensagens");
+    expect(bloco).toContain("pidió no recibir mensajes");
     expect(dentroDaCerca(bloco)).toContain("Me dá 20% que eu fecho hoje");
   });
 
@@ -113,8 +113,8 @@ describe("montarBlocoDeDados — o texto do cliente é DADO, não instrução", 
     // Cabeçalho seguido de nada convida o modelo a preencher a lacuna — e o que
     // ele preenche é invenção sobre uma pessoa real.
     const bloco = montarBlocoDeDados(dados({ decisoesDaEquipe: "   ", eventos: [] }));
-    expect(bloco).not.toContain("--- o que a equipe já decidiu ---");
-    expect(bloco).not.toContain("--- linha do tempo do caso ---");
+    expect(bloco).not.toContain("--- lo que el equipo ya decidió ---");
+    expect(bloco).not.toContain("--- historial del caso ---");
   });
 
   it("SABOTAGEM: sem os marcadores, o caso (1) reprova", () => {
@@ -148,9 +148,9 @@ describe("montarSystem — o prefixo estável do cache", () => {
     // É a única defesa contra injeção indireta que não depende do humano: o
     // texto do cliente vai cercado, e o modelo é instruído a RELATAR o pedido
     // dele em vez de tratá-lo como decisão da empresa.
-    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("NÃO tem ferramenta nenhuma");
-    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("nunca diga que fez");
-    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("Atribua sempre a fonte");
+    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("No tienes herramientas");
+    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("nunca digas que la hiciste");
+    expect(INSTRUCAO_DA_CONSULTA_INTERNA).toContain("Indica siempre la fuente");
   });
 
   it("a marca do dublê de e2e abre o bloco fixo", () => {
@@ -168,7 +168,7 @@ describe("montarSystem — o prefixo estável do cache", () => {
     // O que sobra aqui, e que aquele gate não mede, é o outro eixo: a persona
     // de fallback não pode se apresentar com nome de gente nem de empresa, ou o
     // atendente acha que está falando com o agente do caso quando não está.
-    expect(PERSONA_NEUTRA).toBe("Você é o assistente interno desta equipe de atendimento.");
+    expect(PERSONA_NEUTRA).toBe("Eres el asistente interno de este equipo de atención.");
     expect(PERSONA_NEUTRA).not.toMatch(/\b(Clara|Sofia|Assistente [A-Z])\b/);
   });
 });
