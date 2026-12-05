@@ -56,7 +56,7 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     .maybeSingle();
 
   if (error) {
-    return fail("internal_error", "Erro ao buscar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao buscar agent."), 500, { requestId });
   }
   if (!data) {
     return fail("not_found", t("Agent não encontrado."), 404, { requestId });
@@ -129,7 +129,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     .maybeSingle();
 
   if (loadErr) {
-    return fail("internal_error", "Erro ao carregar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao carregar agent."), 500, { requestId });
   }
   if (!existing) {
     return fail("not_found", t("Agent não encontrado."), 404, { requestId });
@@ -203,7 +203,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx): Promise<Response> 
     .single();
 
   if (updErr || !updated) {
-    return fail("internal_error", "Erro ao atualizar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao atualizar agent."), 500, { requestId });
   }
 
   return ok(updated, { requestId });
@@ -239,7 +239,7 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
     .maybeSingle();
 
   if (loadErr) {
-    return fail("internal_error", "Erro ao carregar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao carregar agent."), 500, { requestId });
   }
   if (!existing) {
     return fail("not_found", t("Agent não encontrado."), 404, { requestId });
@@ -267,7 +267,7 @@ export async function DELETE(_req: NextRequest, ctx: RouteCtx): Promise<Response
     .eq("organization_id", activeOrg.orgId);
 
   if (updErr) {
-    return fail("internal_error", "Erro ao desativar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao desativar agent."), 500, { requestId });
   }
 
   void audit({
