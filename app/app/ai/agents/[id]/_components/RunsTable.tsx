@@ -19,6 +19,8 @@ import {
 
 import { useAgentRuns, type AgentRunRow } from "@/hooks/ai/useAgentRuns";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { rotuloDaExecucao } from "./run-status-copy";
 import { RunDetailDrawer } from "./RunDetailDrawer";
 
 interface Props {
@@ -48,6 +50,7 @@ function fmtCost(cents: number | null): string {
 
 export function RunsTable({ agentId, active }: Props) {
   const t = useT();
+  const idioma = useTagDeIdioma();
   const { data, isLoading, error, refetch, isFetching } = useAgentRuns(agentId, {
     enabled: active,
     realtime: active,
@@ -112,11 +115,11 @@ export function RunsTable({ agentId, active }: Props) {
                 }}
               >
                 <TableCell className="font-mono text-xs">
-                  {new Date(r.started_at).toLocaleString()}
+                  {new Date(r.started_at).toLocaleString(idioma)}
                 </TableCell>
                 <TableCell>
                   <Badge variant={STATUS_VARIANT[r.status] ?? "outline"} className="text-xs">
-                    {r.status}
+                    {rotuloDaExecucao(r.status, t)}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-xs">
@@ -129,8 +132,8 @@ export function RunsTable({ agentId, active }: Props) {
                   )}
                 </TableCell>
                 <TableCell className="font-mono text-xs">
-                  {(r.tokens_in ?? 0).toLocaleString()} /{" "}
-                  {(r.tokens_out ?? 0).toLocaleString()}
+                  {(r.tokens_in ?? 0).toLocaleString(idioma)} /{" "}
+                  {(r.tokens_out ?? 0).toLocaleString(idioma)}
                 </TableCell>
                 <TableCell className="font-mono text-xs">{fmtCost(r.cost_cents)}</TableCell>
                 <TableCell className="font-mono text-xs">{fmtLatency(r.latency_ms)}</TableCell>
