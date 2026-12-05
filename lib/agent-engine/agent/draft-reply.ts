@@ -73,18 +73,18 @@ export async function generateDraftReply(
   const decisao = ctx.context.last_human_decision;
   const blocoDecisao = decisao
     ? decisao.decision === 'dismissed'
-      ? `\n\n[DECISÃO DO VENDEDOR] Ele JÁ DESCARTOU esta próxima ação: "${decisao.action}". ` +
-        `NÃO sugira essa ação nem uma reformulação dela. Se for o único caminho que resta, ` +
-        `escreva uma resposta que avance a conversa por outro lado.`
-      : `\n\n[DECISÃO DO VENDEDOR] Ele JÁ APROVOU esta próxima ação: "${decisao.action}". ` +
-        `A sugestão deve APOIAR essa ação, não propor outra em lugar dela.`
+      ? `\n\n[DECISIÓN DE LA PERSONA QUE ATIENDE] Ya se descartó esta acción: "${decisao.action}". ` +
+        `No sugieras esa acción ni una variante. Si era el único camino, ` +
+        `responde de otra forma que ayude a avanzar.`
+      : `\n\n[DECISIÓN DE LA PERSONA QUE ATIENDE] Ya se aprobó esta acción: "${decisao.action}". ` +
+        `La sugerencia debe apoyar esa acción, no sustituirla por otra.`
     : '';
 
   const system =
     `${agent.systemPrompt}\n\n` +
-    `[MODO RASCUNHO] Gere UMA resposta pronta para o vendedor humano enviar ao cliente. ` +
-    `Escreva como o vendedor (NÃO se identifique como assistente/IA, NÃO use disclosure de bot). ` +
-    `Responda só com o texto da mensagem, sem aspas nem comentários.` +
+    `[MODO BORRADOR] Escribe una respuesta para que la persona que atiende la revise antes de enviarla. ` +
+    `Redacta como la persona que atiende, sin presentarte como asistente o IA. No afirmes haber consultado datos nuevos ni realizado operaciones: este borrador no puede hacerlo. ` +
+    `Devuelve solo el texto del mensaje, sin comillas ni comentarios.` +
     blocoDecisao;
 
   const messages: ModelMessage[] = ctx.context.messages.map((m) => ({

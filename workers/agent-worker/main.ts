@@ -82,7 +82,7 @@ import {
 import { createCaseReplyTurnHandler } from "@/lib/agent-engine/agent/case-reply-turn";
 import { createOperatorTurnHandler } from "@/lib/agent-engine/agent/operator-turn";
 import { completeTurnForEnrollment, createPgAdminClient } from "@/lib/followup/turn-bridge";
-import { seedPlatformPlaybook } from "@/lib/agent-engine/agent/playbook-seed";
+import { seedPlatformPlaybook, upgradeLegacyPlatformPlaybook } from "@/lib/agent-engine/agent/playbook-seed";
 import { runCronLoop } from "@/lib/agent-engine/cron/scheduler";
 import { createPool } from "@/lib/agent-engine/db/pool";
 import {
@@ -278,6 +278,7 @@ export async function startWorker(
   // age quando não existe ponteiro nenhum (regra dura nº 10 — nunca move
   // ponteiro existente) e é concorrência-safe (advisory lock).
   const playbookSeed = await seedPlatformPlaybook(pool);
+  await upgradeLegacyPlatformPlaybook(pool);
   if (playbookSeed === "seeded") {
     log.info("playbook platform seedado no boot (primeiro boot do self-host)");
   }

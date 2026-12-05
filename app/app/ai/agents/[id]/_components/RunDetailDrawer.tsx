@@ -18,6 +18,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useT } from "@/hooks/i18n/useT";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
+import { rotuloDaExecucao } from "./run-status-copy";
 
 import { RunTrace } from "./RunTrace";
 import type { AgentRunRow } from "@/hooks/ai/useAgentRuns";
@@ -50,6 +52,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
 
 export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
   const t = useT();
+  const idioma = useTagDeIdioma();
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-4 overflow-y-auto sm:max-w-2xl">
@@ -58,12 +61,12 @@ export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
             <span>{t("Execução")}</span>
             {run ? (
               <Badge variant={STATUS_VARIANT[run.status] ?? "outline"} className="text-xs">
-                {run.status}
+                {rotuloDaExecucao(run.status, t)}
               </Badge>
             ) : null}
             {run?.is_dry_run ? (
               <Badge variant="outline" className="text-xs">
-                dry-run
+                {t("teste")}
               </Badge>
             ) : null}
           </SheetTitle>
@@ -75,12 +78,12 @@ export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
         {run ? (
           <div className="flex flex-col gap-4 text-sm">
             <dl className="grid grid-cols-2 gap-2 text-xs">
-              <Cell label={t("Iniciado")}>{new Date(run.started_at).toLocaleString()}</Cell>
+              <Cell label={t("Iniciado")}>{new Date(run.started_at).toLocaleString(idioma)}</Cell>
               <Cell label={t("Concluído")}>
-                {run.completed_at ? new Date(run.completed_at).toLocaleString() : "—"}
+                {run.completed_at ? new Date(run.completed_at).toLocaleString(idioma) : "—"}
               </Cell>
               <Cell label={t("Tokens (in/out)")}>
-                {(run.tokens_in ?? 0).toLocaleString()} / {(run.tokens_out ?? 0).toLocaleString()}
+                {(run.tokens_in ?? 0).toLocaleString(idioma)} / {(run.tokens_out ?? 0).toLocaleString(idioma)}
               </Cell>
               <Cell label={t("Custo")}>{fmtCost(run.cost_cents)}</Cell>
               <Cell label={t("Latência")}>{fmtLatency(run.latency_ms)}</Cell>
@@ -93,7 +96,7 @@ export function RunDetailDrawer({ run, open, onOpenChange }: Props) {
                   {run.error_code ?? t("error")}
                 </p>
                 {run.error_message ? (
-                  <p className="mt-1 whitespace-pre-wrap">{run.error_message}</p>
+                  <p className="mt-1 whitespace-pre-wrap">{t(run.error_message)}</p>
                 ) : null}
               </div>
             ) : null}

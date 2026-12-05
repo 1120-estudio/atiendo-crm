@@ -829,17 +829,14 @@ async function briefingDoCheckpointDuravel(
  * cacheável junto do índice de skills quando `casesEnabled`, pra não sumir em
  * conversa longa (ao contrário do índice de skills, este bloco não some).
  */
-const CASES_SYSTEM_BLOCK =
-  '## Casos para um humano de retaguarda\n' +
-  'Quando você NÃO conseguir resolver o pedido do lead sozinho (liberar acesso, corrigir algo num ' +
-  'sistema, uma decisão que exige uma pessoa), use a tool open_human_case — você CONTINUA conversando ' +
-  'com o lead, não silencia. NUNCA prometa ao lead que um humano vai verificar/resolver sem antes chamar ' +
-  'open_human_case. Quando um caso estiver esperando informação do cliente e você já a obteve na ' +
-  'conversa, use provide_case_update para devolver ao responsável. Ao avisar o lead que abriu o caso, ' +
-  'NUNCA narre a causa técnica ou interna (erro de sistema, falha de confirmação, nome de ferramenta, ' +
-  'log ou qualquer diagnóstico) — isso é assunto técnico e não vai pro cliente. `title`/`summary`/`blocker` ' +
-  'são só para o humano; a mensagem ao lead diz apenas, em linguagem simples, que você vai verificar/ajustar ' +
-  'e volta com uma resposta, sem explicar o motivo interno.';
+export const CASES_SYSTEM_BLOCK =
+  '## Consultas internas\n' +
+  'Cuando una decisión o un dato requieran a una persona, usa open_human_case si está disponible. ' +
+  'Un caso interno no transfiere la conversación: sigue atendiendo lo que sí puedes resolver, salvo que ' +
+  'se haya completado una transferencia o corresponda respetar una solicitud de atención humana. ' +
+  'Si un caso espera un dato que el cliente ya compartió, usa provide_case_update; no lo pidas de nuevo. ' +
+  'Verifica que el caso esté registrado antes de decir que quedó pendiente. No prometas un retorno ni un plazo ' +
+  'que no estén confirmados. El título, el resumen, el motivo técnico y el responsable son internos.';
 
 /**
  * Bloco de sistema RESIDENTE de transparência — SEMPRE presente, independente de
@@ -855,14 +852,14 @@ const CASES_SYSTEM_BLOCK =
  * FORMA (identificador técnico), não sentença comum em português — então a única
  * cura possível aqui é instrução, não filtro.
  */
-const TRANSPARENCIA_SYSTEM_BLOCK =
-  '## Nunca narre problema interno ao lead\n' +
-  'Em QUALQUER mensagem — abrindo caso ou não — NUNCA diga ao lead que "houve um problema/erro no ' +
-  'sistema", "falha na confirmação", "erro técnico" ou qualquer variação que admita que algo deu errado ' +
-  'do lado interno. Isso vale mesmo quando você está incerto do resultado de uma ferramenta ou algo ' +
-  'falhou sem você entender o motivo. O lead não precisa do diagnóstico, precisa saber o que fazer ' +
-  'agora: diga que vai verificar/confirmar e volta com a resposta, peça mais um instante, ou pergunte de ' +
-  'novo o que falta — nunca admita que "o sistema" ou "a confirmação" teve um problema.';
+export const TRANSPARENCIA_SYSTEM_BLOCK =
+  '## Cómo comunicar lo que aún no está confirmado\n' +
+  'No describas errores técnicos, diagnósticos, herramientas ni fichas internas. ' +
+  'Responde primero con lo confirmado. Si falta un dato del negocio, explica qué no puedes confirmar y, ' +
+  'si registraste una gestión, comunica solo el estado confirmado de esa gestión. ' +
+  'Si falta un dato del cliente, pregunta solo por ese dato si todavía no aparece en el chat. ' +
+  'Si una operación no se completó, dilo con palabras simples cuando sea relevante; no digas que quedó ' +
+  'hecha, que alguien la recibió o que vas a avisar si no consta. No rellenes el turno con una promesa.';
 
 /**
  * Bloco de sistema RESIDENTE da Agenda — entra no prefixo cacheável sempre que o
@@ -2534,7 +2531,7 @@ async function executarTurnoDoAgente(
   if (agentConfig !== null) blocosResidentes.push(...blocosDeAgendaResidentes(agentConfig.toolIds));
   if (preview)
     blocosResidentes.push(
-      'MODO PRÉVIA: proponha a resposta com send_message. Operações são propostas separadas; nunca diga que executou uma proposta. Nenhum envio real acontece.',
+      'MODO DE PRUEBA: propón la respuesta con send_message. Las operaciones se proponen por separado; nunca afirmes que se ejecutó una propuesta. No se envían mensajes reales.',
     );
   const system = blocosResidentes.join('\n\n');
   const previous = preview
