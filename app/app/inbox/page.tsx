@@ -1,12 +1,12 @@
-import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { loadAuthUser, resolveActiveOrg } from "@/lib/auth/server";
-import { InboxLayout } from "@/components/inbox/InboxLayout";
+import { InboxWorkspace } from "@/components/inbox/InboxWorkspace";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createClient } from "@/lib/supabase/server";
 import { lerRascunho, type AvisoDeRascunho } from "@/lib/inbox/rascunho-sugerido";
 import { tituloNoIdiomaDaInstalacao } from "@/lib/i18n/idiomaDaInstalacao";
+import { destinosDaInterface } from "@/lib/navigation/interface";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: tituloNoIdiomaDaInstalacao("Inbox") };
@@ -58,5 +58,7 @@ export default async function InboxPage({
       }),
     };
   }
-  return <InboxLayout initialSelectedId={id ?? null} rascunho={avisoDeRascunho} />;
+  const podeVerCasos = destinosDaInterface(activeOrg.interface_settings, false, activeOrg.role)
+    .some((destino) => destino.href === "/app/ai/cases");
+  return <InboxWorkspace podeVerCasos={podeVerCasos} initialSelectedId={id ?? null} rascunho={avisoDeRascunho} />;
 }
