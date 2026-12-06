@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * ## O defeito que fez este teste existir
  *
  * `platform.md` entra no prompt ANTES das instruções do agente, em todo turno, e mandava
- * "Você é um assistente virtual de vendas" e "Na primeira interação, apresente-se como
+ * "Eres un asistente virtual de vendas" e "Na primeira interação, apresente-se como
  * assistente virtual". O dono que escreve na tela "me chamo Clara, da loja — nunca diga
  * que é assistente virtual" recebia duas ordens contrárias no mesmo prompt, e o modelo
  * obedecia a da plataforma várias vezes por conversa. Medido numa instalação real
@@ -33,12 +33,12 @@ const PLATFORM = readFileSync(
 
 describe("platform.md não impõe apresentação ao agente", () => {
   it("não manda se apresentar como assistente virtual", () => {
-    expect(PLATFORM).not.toMatch(/apresente-se como assistente virtual/i);
-    expect(PLATFORM).not.toMatch(/Você é um assistente virtual/i);
+    expect(PLATFORM).not.toMatch(/preséntate como asistente virtual/i);
+    expect(PLATFORM).not.toMatch(/Eres un asistente virtual/i);
   });
 
   it("mantém a regra de não afirmar ser humano e de responder com honestidade", () => {
-    expect(PLATFORM).toMatch(/Nunca afirme ser humano/);
-    expect(PLATFORM).toMatch(/responda com honestidade/);
+    expect(PLATFORM).toMatch(/Nunca afirmes ser una persona/);
+    expect(PLATFORM).toMatch(/responde con honestidad/);
   });
 });

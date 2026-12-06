@@ -137,13 +137,13 @@ export interface FollowupTurnDeps extends InboundTurnDeps {
 function humanizeElapsed(ms: number): string {
   if (ms >= DAY_MS) {
     const days = Math.floor(ms / DAY_MS);
-    return days === 1 ? '1 dia' : `${days} dias`;
+    return days === 1 ? '1 día' : `${days} días`;
   }
   if (ms >= HOUR_MS) {
     const hours = Math.floor(ms / HOUR_MS);
     return hours === 1 ? '1 hora' : `${hours} horas`;
   }
-  return 'menos de uma hora';
+  return 'menos de una hora';
 }
 
 /**
@@ -165,27 +165,27 @@ export function buildTemporalBlock(input: {
     const elapsedMs = input.now.getTime() - Date.parse(input.lastInbound.sentAt);
     parts.push(
       Number.isNaN(elapsedMs)
-        ? 'Você está retomando o contato com o lead após o intervalo combinado.'
-        : `Passaram ${humanizeElapsed(Math.max(0, elapsedMs))} desde a última resposta do lead.`,
+        ? 'No se pudo calcular cuánto tiempo pasó desde el último mensaje del cliente.'
+        : `Tiempo desde el último mensaje del cliente: ${humanizeElapsed(Math.max(0, elapsedMs))}.`,
     );
   } else {
-    parts.push('Você está retomando o contato com o lead; não há resposta recente registrada na conversa.');
+    parts.push('No hay mensaje reciente del cliente registrado en esta conversación.');
   }
 
   const promise = input.promise?.trim();
   if (promise) {
     parts.push(
-      input.promisedAt ? `Você prometeu: ${promise} (para ${input.promisedAt}).` : `Você prometeu: ${promise}.`,
+      input.promisedAt ? `Compromiso registrado: ${promise} (para ${input.promisedAt}).` : `Compromiso registrado: ${promise}.`,
     );
   }
 
   const reason = input.reason?.trim();
   if (reason) {
-    parts.push(`Motivo do follow-up: ${reason}.`);
+    parts.push(`Motivo del seguimiento: ${reason}.`);
   }
 
   if (input.lastInbound !== null) {
-    parts.push(`A última coisa que o lead disse foi: "${input.lastInbound.body}".`);
+    parts.push(`Último mensaje del cliente: "${input.lastInbound.body}".`);
   }
 
   return parts.join(' ');
@@ -201,17 +201,17 @@ function buildFollowupOpeningMessage(
   projeta = false,
 ): string {
   return [
-    'Follow-up agendado: você havia combinado retornar a este lead — NÃO houve nova mensagem dele desde então.',
+    'Seguimiento programado: el flujo evaluará si corresponde retomar la conversación. Que exista este turno no significa que se prometió un retorno ni autoriza un mensaje.',
     '',
-    '## Contexto temporal do follow-up',
+    '## Contexto temporal del seguimiento',
     temporalBlock,
     '',
     ...ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
     '',
-    'Retome a conversa com naturalidade usando a tool send_message — NUNCA escreva a resposta como texto direto',
-    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
-    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
-    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+    'Si el flujo autoriza escribir, retoma el pendiente con naturalidad mediante send_message. Si no corresponde, no envíes nada.',
+    'El texto fuera de la herramienta no se envía. Usa get_lead_context si necesitas releer el contexto.',
+    'Si hubo un avance real, regístralo con update_lead_state, solo en la siguiente etapa válida.',
+    'Si aprendiste algo que seguirá siendo útil sobre este cliente, guárdalo con save_lead_note.',
   ].join('\n');
 }
 

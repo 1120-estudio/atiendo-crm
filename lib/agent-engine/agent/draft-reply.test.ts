@@ -238,9 +238,9 @@ describe("o rascunho conhece a decisão do vendedor", () => {
       decision: "dismissed",
       at: "2026-07-25T10:00:00Z",
     });
-    expect(system).toContain("DESCARTOU");
+    expect(system).toContain("Ya se descartó");
     expect(system).toContain("ligar para o Carlos amanhã");
-    expect(system).toMatch(/NÃO sugira/i);
+    expect(system).toMatch(/No sugieras/i);
   });
 
   it("proposta APROVADA entra como instrução de APOIAR, não de substituir", async () => {
@@ -249,15 +249,15 @@ describe("o rascunho conhece a decisão do vendedor", () => {
       decision: "approved",
       at: "2026-07-25T10:00:00Z",
     });
-    expect(system).toContain("APROVOU");
+    expect(system).toContain("Ya se aprobó");
     expect(system).toContain("enviar a proposta revisada");
   });
 
   it("sem decisão nenhuma o prompt NÃO ganha bloco vazio", async () => {
-    // Um "[DECISÃO DO VENDEDOR]" sem conteúdo gastaria contexto e ensinaria o
+    // Um "[DECISIÓN DE LA PERSONA QUE ATIENDE]" sem conteúdo gastaria contexto e ensinaria o
     // modelo a preencher lacuna — pior que não dizer nada.
     const system = await systemGerado(null);
-    expect(system).not.toContain("DECISÃO DO VENDEDOR");
-    expect(system).toContain("[MODO RASCUNHO]");
+    expect(system).not.toContain("DECISIÓN DE LA PERSONA QUE ATIENDE");
+    expect(system).toContain("[MODO BORRADOR]");
   });
 });
