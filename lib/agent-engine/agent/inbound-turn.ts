@@ -80,7 +80,7 @@ import {
   resolverCodigoFotoNoPedido,
   type FotoParaEnvio,
 } from './fotos-do-produto';
-import { prometeFotoSemAnexo } from './pedido-de-foto';
+import { prometeFotoSemAnexo, solicitaGaleriaAdicional } from './pedido-de-foto';
 import { enqueueJob, rescheduleJob, type JobRow, type Queryable } from '../queue/queue';
 import {
   applyLeadStateUpdate,
@@ -231,7 +231,8 @@ export const AGENT_TOOL_DEFS = {
         .optional()
         .describe(
           'código de um produto do catálogo (o `codigo` de crm_search_products) que tem `fotos`: ' +
-            'as fotos ainda não enviadas neste atendimento vão junto, e o texto vira a legenda da primeira. ' +
+            'o texto e as fotos disponíveis saem em mensagens separadas, sem repetir as já enviadas. ' +
+            'Para mais fotos solicitadas, envie o mesmo código uma vez; não use galeria na apresentação inicial. ' +
             'Não ofereça enviar depois a foto que está anexando agora. Para complementar preço ou características, ' +
             'responda ao que falta sem repetir a apresentação do produto.',
         ),
@@ -500,6 +501,8 @@ export const MAX_VETOS_DE_FALSO_VAZIO = 2;
  * Medido em produção: um lead recebeu 8 mensagens seguidas do mesmo turno.
  */
 export const DEFAULT_MAX_SENDS_PER_TURN = 3;
+/** Uma galeria solicitada tem teto próprio. Mantém o pacing e a ordem física do ledger. */
+export const MAX_FOTOS_GALERIA_SOLICITADA = 10;
 
 /**
  * Job já saiu de 'running' por decisão do próprio run (ex.: cancelJob no veto
@@ -2860,11 +2863,13 @@ async function executarTurnoDoAgente(
   // O que o modelo de fato mandou neste turno (depois da cadeia). A trava "a
   // pergunta saiu?" do roteiro de atendimento lê daqui.
   const corposEnviados: string[] = [];
-  // Teto de mensagens físicas por turno (F2-15b) — `seq` JÁ é a contagem certa: ele só
-  // avança quando o envio de fato sai pro canal (send_message + send_template, bolhas
-  // incluídas), nunca em veto de gate. Checar `seq` antes de tentar o próximo envio
-  // barra o modelo sem gastar uma chamada de before-send à toa.
+  // seq segue a ordem física (inclusive replay de send_ledger). As fotos de
+  // uma única galeria explicitamente solicitada têm orçamento separado; texto,
+  // templates e fotos comuns continuam sujeitos ao teto normal.
   const maxSendsPerTurn = deps.knobs.maxSendsPerTurn ?? DEFAULT_MAX_SENDS_PER_TURN;
+  let fotosGaleriaTentadas = 0;
+  const fotosEnviadasNesteTurno = new Set<string>();
+  const restamEnviosNormais = () => maxSendsPerTurn - (seq - fotosGaleriaTentadas);
   // F3-11: estágio que o MODELO confirmou via update_lead_state neste turno (a máquina
   // F2-10 é a única porta). Comparado com a sugestão do classificador no fim → divergência.
   let confirmedStage: LeadStage | null = null;
@@ -3099,13 +3104,13 @@ async function executarTurnoDoAgente(
         // Template recusado também é tentativa de envio. A recuperação não
         // troca uma recusa de template por mensagem livre fora da janela.
         tentouEnviarNesteTurno = true;
-        if (seq >= maxSendsPerTurn) {
+        if (restamEnviosNormais() <= 0) {
           return {
             ok: false,
             error: {
               code: 'max_sends_per_turn',
               message:
-                `você já enviou ${seq} mensagens neste turno (teto: ${maxSendsPerTurn}). ` +
+                `você atingiu o teto normal deste turno (${maxSendsPerTurn}). ` +
                 'NÃO envie mais nada agora — encerre o turno e espere a resposta do lead.',
             },
           };
@@ -3301,13 +3306,13 @@ async function executarTurnoDoAgente(
             vetos: falseEmptyInboundVetoCount,
           });
         }
-        if (seq >= maxSendsPerTurn) {
+        if (restamEnviosNormais() <= 0) {
           return {
             ok: false,
             error: {
               code: 'max_sends_per_turn',
               message:
-                `você já enviou ${seq} mensagens neste turno (teto: ${maxSendsPerTurn}). ` +
+                `você atingiu o teto normal deste turno (${maxSendsPerTurn}). ` +
                 'NÃO envie mais nada agora — encerre o turno e espere a resposta do lead.',
             },
           };
@@ -3348,6 +3353,19 @@ async function executarTurnoDoAgente(
             });
           }
         }
+        // O histórico persistido não considera o próprio job (necessário no
+        // replay). Dentro do run, não volte a anexar as mesmas fotos em outra tool.
+        if (solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas) || fotosGaleriaTentadas > 0) {
+          const unicas = new Set(fotosEnviadasNesteTurno);
+          fotosDoProduto = fotosDoProduto.filter(({ storagePath }) => {
+            if (unicas.has(storagePath)) return false;
+            unicas.add(storagePath);
+            return true;
+          });
+        }
+        const enviarGaleria = !preview && fotosDoProduto.length > 0 && fotosGaleriaTentadas === 0
+          && solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas);
+        let fotosEnviadasNestaChamada = 0;
         if (!preview && prometeFotoSemAnexo(body, mensagemDoJob, fotosDoProduto.length)) {
           runLog.warn('promessa de foto sem anexo recusada antes do envio', {
             produto_informado: Boolean(codigoParaFoto),
@@ -3469,7 +3487,7 @@ async function executarTurnoDoAgente(
                     body,
                     agentConfig?.splitMessages ?? false,
                     agentConfig?.splitMaxChars ?? 600,
-                    Math.max(1, maxSendsPerTurn - seq),
+                    Math.max(1, restamEnviosNormais()),
                   )[0] ?? body,
                 // `processamentoMs` é a contribuição do #849 (@Teowfb): a pausa humana desconta o
                 // tempo que o turno JÁ gastou pensando, em vez de somar em cima dele. Sem este
@@ -3512,21 +3530,30 @@ async function executarTurnoDoAgente(
                   ...(media ? { media } : {}),
                 });
               };
-              // Cada foto é uma mensagem física: só vão as que cabem no que resta do teto
-              // do turno (a checagem de `max_sends_per_turn` acima roda uma vez, antes).
-              // O resto é medido ANTES DE CADA FOTO, depois do texto: o texto acima do
-              // teto de legenda sai à parte e também gasta o teto.
+              // A exceção só nasce de pedido explícito de fotos adicionais,
+              // em uma chamada do produto. Não amplia o teto de texto nem de
+              // mídia não solicitada; cada foto segue o mesmo jitter e ledger.
               return enviarComFotos(finalBody, fotosDoProduto, {
                 sleep,
                 jitter,
-                restantes: () => maxSendsPerTurn - seq,
-                enviarFoto: (foto, legenda) => enviar(legenda, foto),
+                restantes: () => enviarGaleria
+                  ? MAX_FOTOS_GALERIA_SOLICITADA - fotosGaleriaTentadas
+                  : restamEnviosNormais(),
+                enviarFoto: async (foto, legenda) => {
+                  if (enviarGaleria) fotosGaleriaTentadas += 1;
+                  const resultado = await enviar(legenda, foto);
+                  if (resultado.kind === 'sent' || resultado.kind === 'already_sent' || resultado.kind === 'queued') {
+                    fotosEnviadasNestaChamada += 1;
+                    fotosEnviadasNesteTurno.add(foto.storagePath);
+                  }
+                  return resultado;
+                },
                 enviarTexto: (texto) =>
                   sendInBubbles(texto, {
                     enabled: agentConfig?.splitMessages ?? false,
                     maxChars: agentConfig?.splitMaxChars ?? 600,
                     // O teto do turno vale para as bolhas: o que passa dele vai junto na última.
-                    maxBubbles: Math.max(1, maxSendsPerTurn - seq),
+                    maxBubbles: Math.max(1, restamEnviosNormais()),
                     sleep,
                     jitter,
                     // A pausa humana do turno NÃO mora mais aqui: ela subiu para
@@ -3657,7 +3684,11 @@ async function executarTurnoDoAgente(
                 ok: true,
                 status: 'enviada',
                 message_id: outcome.messageId,
-                ...(codigoParaFoto !== undefined ? { fotos_enviadas: fotosDoProduto.length } : {}),
+                ...(codigoParaFoto !== undefined ? { fotos_enviadas: fotosEnviadasNestaChamada } : {}),
+                ...(fotosDoProduto.length > fotosEnviadasNestaChamada
+                  ? { fotos_pendentes_por_limite: fotosDoProduto.length - fotosEnviadasNestaChamada,
+                      orientacao_fotos: 'Só as fotos contabilizadas foram enviadas neste turno. Se restaram fotos, não afirme que mandou todas.' }
+                  : {}),
                 ...(fotosJaEnviadas > 0 ? { fotos_ja_enviadas: fotosJaEnviadas } : {}),
                 ...(fotosQueFaltaram > 0
                   ? {
@@ -4586,7 +4617,7 @@ async function executarTurnoDoAgente(
           roteiro,
           corposEnviados,
           enviar: async (texto) => {
-            if (seq >= maxSendsPerTurn) return false;
+            if (restamEnviosNormais() <= 0) return false;
             const chain = await runBeforeSend({
               pool,
               log: runLog,

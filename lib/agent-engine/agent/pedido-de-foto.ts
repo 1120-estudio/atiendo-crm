@@ -26,6 +26,21 @@ export function solicitaReenvioDaMesmaFoto(pedido: string): boolean {
   return solicitaFoto(texto) && (mesma.test(texto) || /\b(?:reenviame|reenvia|reenviar(?:me|nos)?|reenvie|otra vez|de nuevo|de novo|novamente)\b/.test(texto));
 }
 
+const FOTOS_PLURAIS = /\b(?:fotos|fotografias|imagenes|imagens)\b/;
+
+/** A primeira apresentação não vira galeria. Só o pedido atual do cliente abre a exceção. */
+export function solicitaGaleriaAdicional(pedido: string, fotosJaEnviadas: number): boolean {
+  const texto = normalizar(pedido).replace(/\b(?:camaras?|impresoras?|impressoras?|album|albuns)\s+(?:de|para)\s+(?:fotos|fotografias|imagenes|imagens)\b/g, '');
+  if (!FOTOS_PLURAIS.test(texto) || /\b(?:no|nao|nunca)\b/.test(texto) || solicitaReenvioDaMesmaFoto(texto)) return false;
+  const mais = '(?:mas|mais|otras|outras|todas(?: las| as)?|restantes)';
+  const fotos = '(?:fotos|fotografias|imagenes|imagens)';
+  const adicao = new RegExp(`\\b(?:${mais}\\s+${fotos}|${fotos}\\s+(?:restantes|adicionales|adicionais|diferentes))\\b`).test(texto);
+  const perguntaDireta = /[?¿]|\b(?:hay|tiene[sn]?|tene[sn]|tem|envia[ms]?|mandas?|mandes|pasa[ms]?|pasas|comparti[rs]|manda(?:me|nos)|envia(?:me|nos)|quiero|quisiera|quero|puedo|podrias|podes|puedes|ver|muestra)\b/.test(texto);
+  const respostaCurta = new RegExp(`^\\s*[¿¡]?(?:${mais}\\s+${fotos}|${fotos}\\s+restantes)(?:\\s+por favor)?[?!.,\\s]*$`).test(texto);
+  return (adicao && (perguntaDireta || respostaCurta))
+    || (fotosJaEnviadas > 0 && solicitaFoto(texto));
+}
+
 /** Veta uma promessa concreta de foto quando não há foto preparada para enviar. */
 export function prometeFotoSemAnexo(body: string, pedido: string, fotos: number): boolean {
   if (fotos > 0) return false;
