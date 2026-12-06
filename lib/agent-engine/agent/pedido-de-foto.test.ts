@@ -78,6 +78,11 @@ describe('orçamento extra só para a galeria pedida pelo cliente', () => {
     ['Más fotos por favor', 0],
     ['¿Podés compartirme todas las imágenes?', 0],
     ['Envie as outras fotos', 1],
+    ['¿Me puedes mandar más fotos de ese modelo?', 2],
+    ['No me mandés las mismas, mandame más fotos', 2],
+    ['¿Y las otras fotos?', 2],
+    ['¿Puedo ver más fotos?', 2],
+    ['Pasame las fotos restantes del microscopio', 2],
     ['Quisiera ver el artículo con fotos reales', 2],
   ])('autoriza somente o pedido atual: %s', (pedido, anteriores) => {
     expect(solicitaGaleriaAdicional(pedido, anteriores)).toBe(true);
@@ -92,6 +97,14 @@ describe('orçamento extra só para a galeria pedida pelo cliente', () => {
     ['No necesito más fotos', 2],
     ['Ya me llegaron más fotos', 2],
     ['Quiero ver una cámara de fotos', 2],
+    ['¿La cámara puede almacenar más fotos?', 0],
+    ['¿La cámara puede almacenar más fotos?', 2],
+    ['¿Por qué me mandaste más fotos?', 2],
+    ['Mandame el precio, vi más fotos en la publicación', 0],
+    ['Mandame el precio, vi más fotos en la publicación', 2],
+    ['¿Puedo enviar más fotos a la memoria de la cámara?', 2],
+    ['No quiero todas las fotos', 2],
+    ['Quiero una cámara de fotos', 2],
   ])('não amplia o teto normal: %s', (pedido, anteriores) => {
     expect(solicitaGaleriaAdicional(pedido, anteriores)).toBe(false);
   });

@@ -26,19 +26,32 @@ export function solicitaReenvioDaMesmaFoto(pedido: string): boolean {
   return solicitaFoto(texto) && (mesma.test(texto) || /\b(?:reenviame|reenvia|reenviar(?:me|nos)?|reenvie|otra vez|de nuevo|de novo|novamente)\b/.test(texto));
 }
 
-const FOTOS_PLURAIS = /\b(?:fotos|fotografias|imagenes|imagens)\b/;
+const FOTOS_PLURAIS = '(?:fotos|fotografias|imagenes|imagens)';
+const ARTIGO = '(?:l[ao]s|[ao]s|unas|umas)';
+const MAIS_FOTOS = `(?:(?:(?:mas|mais|otras|outras|todas)(?: ${ARTIGO})?|restantes) ${FOTOS_PLURAIS}|${FOTOS_PLURAIS} (?:restantes|adicionales|adicionais|diferentes))`;
+const PEDIR = '(?:mand(?:a(?:me|nos|r(?:me|nos)?|s)?|e(?:me|nos)?)|envi(?:a(?:me|nos|r(?:me|nos)?|s)?|e(?:me|nos)?)|pas(?:a(?:me|nos|r(?:me|nos)?|s)?|e(?:me|nos)?)|compart(?:e(?:me|nos)?|ir(?:me|nos)?)|mostr(?:a(?:me|nos|r(?:me|nos)?|s)?|e(?:me|nos)?)|muestra(?:me|nos)?|ver)';
+const PREFIJO_PEDIDO = `(?:(?:me |nos )?(?:(?:puedes|puede|podes|podrias|pode|poderia) (?:me |nos )?)?${PEDIR} |(?:quiero|quisiera|necesito|quero|gostaria de|preciso(?: de)?) (?:${PEDIR} )?|(?:puedo|posso) ver )`;
+const ANCLA_PEDIDO = new RegExp(`^${PREFIJO_PEDIDO}(?:${ARTIGO} )?`, 'u');
+const MAIS_NO_INICIO = new RegExp(`^${MAIS_FOTOS}\\b`, 'u');
+const FOTOS_NO_INICIO = new RegExp(`^${FOTOS_PLURAIS}\\b`, 'u');
+const PERGUNTA_DE_DISPONIBILIDADE = new RegExp(`^(?:(?:y|e) )?(?:(?:hay|tiene[sn]?|tene[sn]|tem|tienen) )?(?:${ARTIGO} )?${MAIS_FOTOS}(?: (?:de|del|da|do|deste|desta|desse|dessa) .+)?(?: por favor)?$`, 'u');
+const VER_ARTICULO_CON_FOTOS = new RegExp(`^(?:quiero|quisiera|quero|gostaria de) ver (?:el|la|ese|esa|o|a|esse|essa) [\\p{L}\\d -]{1,60} (?:con|com) ${FOTOS_PLURAIS} (?:reales|reais|distintas|diferentes)$`, 'u');
 
-/** A primeira apresentação não vira galeria. Só o pedido atual do cliente abre a exceção. */
+/** O teto de galeria exige um pedido atual e direto, não apenas a menção a mais fotos. */
 export function solicitaGaleriaAdicional(pedido: string, fotosJaEnviadas: number): boolean {
-  const texto = normalizar(pedido).replace(/\b(?:camaras?|impresoras?|impressoras?|album|albuns)\s+(?:de|para)\s+(?:fotos|fotografias|imagenes|imagens)\b/g, '');
-  if (!FOTOS_PLURAIS.test(texto) || /\b(?:no|nao|nunca)\b/.test(texto) || solicitaReenvioDaMesmaFoto(texto)) return false;
-  const mais = '(?:mas|mais|otras|outras|todas(?: las| as)?|restantes)';
-  const fotos = '(?:fotos|fotografias|imagenes|imagens)';
-  const adicao = new RegExp(`\\b(?:${mais}\\s+${fotos}|${fotos}\\s+(?:restantes|adicionales|adicionais|diferentes))\\b`).test(texto);
-  const perguntaDireta = /[?¿]|\b(?:hay|tiene[sn]?|tene[sn]|tem|envia[ms]?|mandas?|mandes|pasa[ms]?|pasas|comparti[rs]|manda(?:me|nos)|envia(?:me|nos)|quiero|quisiera|quero|puedo|podrias|podes|puedes|ver|muestra)\b/.test(texto);
-  const respostaCurta = new RegExp(`^\\s*[¿¡]?(?:${mais}\\s+${fotos}|${fotos}\\s+restantes)(?:\\s+por favor)?[?!.,\\s]*$`).test(texto);
-  return (adicao && (perguntaDireta || respostaCurta))
-    || (fotosJaEnviadas > 0 && solicitaFoto(texto));
+  // Separar pedidos independentes permite «No me mandés las mismas, mandame más fotos».
+  return normalizar(pedido).split(/[,.!?¿¡;:\n]+/).some(parte => {
+    const frase = parte.trim().replace(/\s+/g, ' ').replace(/^(?:por favor |porfa )/, '');
+    if (!frase || /\b(?:no|nao|nunca)\b/.test(frase) || solicitaReenvioDaMesmaFoto(frase)) return false;
+    if (PERGUNTA_DE_DISPONIBILIDADE.test(frase)) return true;
+    if (fotosJaEnviadas > 0 && VER_ARTICULO_CON_FOTOS.test(frase)) return true;
+    const prefixo = ANCLA_PEDIDO.exec(frase);
+    if (!prefixo) return false;
+    const complemento = frase.slice(prefixo[0].length);
+    if (MAIS_NO_INICIO.test(complemento)) return true;
+    return fotosJaEnviadas > 0 && FOTOS_NO_INICIO.test(complemento)
+      && !/^\w+ (?:para|en) (?:guardar|almacenar|imprimir)\b/.test(complemento);
+  });
 }
 
 /** Veta uma promessa concreta de foto quando não há foto preparada para enviar. */

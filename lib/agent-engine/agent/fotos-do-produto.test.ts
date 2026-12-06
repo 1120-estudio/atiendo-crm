@@ -2,6 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 import { corpoDoEnvio } from "../edge/crm/send-message";
+import { solicitaGaleriaAdicional } from "./pedido-de-foto";
 import {
   copiarFotoNoStorage,
   enviarComFotos,
@@ -298,6 +299,25 @@ describe("enviarComFotos — texto e fotos têm envios independentes", () => {
     expect(c.enviados[0]?.tipo).toBe("texto");
     expect(c.enviados.slice(1).map((m) => m.foto)).toEqual(fotos.map((f) => f.storagePath));
     expect(c.opts.sleep).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([
+    ["¿Me mandás más fotos del microscopio?", "SF1393", 4],
+    ["¿La cámara puede almacenar más fotos?", "SF340", 2],
+    ["Mandame el precio, vi más fotos en la publicación", "SF340", 2],
+    ["¿Por qué me mandaste más fotos?", "SF1393", 2],
+  ])("pedido atual com SKU e fotos preparadas: %s", async (pedido, codigo, esperadas) => {
+    const c = canal();
+    const galeria = solicitaGaleriaAdicional(pedido, 2);
+    const pendentes = Array.from({ length: 4 }, (_, i) => ({
+      ...FOTO_1, catalogProductCode: codigo, storagePath: `${ORG}/${CONVERSA}/${codigo}-${i + 3}.jpg`,
+    }));
+    await enviarComFotos("Esta es la información del producto.", pendentes, {
+      ...c.opts,
+      restantes: () => galeria ? 10 - c.enviados.filter((m) => m.tipo === "foto").length : 3 - c.enviados.length,
+    });
+    expect(c.enviados[0]?.tipo).toBe("texto");
+    expect(c.enviados.slice(1).map((m) => m.foto)).toEqual(pendentes.slice(0, esperadas).map((f) => f.storagePath));
   });
 
   it("se o texto falha, nenhuma foto é tentada", async () => {
