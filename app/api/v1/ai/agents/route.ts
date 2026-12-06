@@ -25,8 +25,16 @@ import { mensagemDoEscopo, validarEscopoDaVersao } from "@/lib/ai/agents/escopo"
 import { agentCreateSchema } from "@/lib/ai/guardrails-schema";
 import { agentMcpCreateSchema } from "@/lib/ai/agents/validation";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { normalizarIdioma, type Idioma } from "@/lib/i18n/idiomas";
 
 export const dynamic = "force-dynamic";
+
+// The persisted default belongs to the tenant, not to the admin's UI locale.
+const DEFAULT_RAG_PROMPT: Record<Idioma, string> = {
+  "pt-BR": "Você é um assistente da loja. Responda com clareza e cordialidade, em português do Brasil. Use a base de conhecimento abaixo quando relevante.",
+  es: "Atiendes en nombre de la tienda. Responde en español, con claridad y cercanía, y utiliza la base de conocimiento cuando sea pertinente.",
+};
+
 
 const AGENT_COLUMNS =
   "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, paused_at, operation_mode, operation_revision, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
@@ -60,6 +68,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const authz = await requireRole("manager", { requestId, resource: "ai_agents" });
   if (!authz.ok) return authz.response;
   const { org: activeOrg } = authz;
+  const t = (texto: string) => traduzir(texto, authz.user.idioma);
 
   const includeArchived = req.nextUrl.searchParams.get("include_archived") === "true";
 
@@ -74,7 +83,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   }
 
   const { data, error } = await query.order("created_at", { ascending: false });
-  if (error) return fail("internal_error", "Erro ao listar agents.", 500, { requestId });
+  if (error) return fail("internal_error", t("Erro ao listar agents."), 500, { requestId });
 
   return ok(data ?? [], { requestId });
 }
@@ -128,7 +137,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       .select(AGENT_COLUMNS)
       .single();
     if (agentError || !agentRow)
-      return fail("internal_error", "Erro ao criar agent.", 500, { requestId });
+      return fail("internal_error", t("Erro ao criar agent."), 500, { requestId });
     const { data: versionRow, error: versionError } = await admin
       .from("ai_agent_versions")
       .insert(records.version)
@@ -165,6 +174,18 @@ export async function POST(req: NextRequest): Promise<Response> {
     });
   }
   const input = parsed.data;
+  let prompt = input.system_prompt;
+  if (prompt === undefined) {
+    const { data: org, error: orgError } = await admin
+      .from("organizations")
+      .select("locale")
+      .eq("id", activeOrg.orgId)
+      .maybeSingle();
+    if (orgError || !org) {
+      return fail("internal_error", t("Erro ao criar agent."), 500, { requestId });
+    }
+    prompt = DEFAULT_RAG_PROMPT[normalizarIdioma(org.locale)];
+  }
 
   const { data, error } = await admin
     .from("ai_agents")
@@ -173,7 +194,7 @@ export async function POST(req: NextRequest): Promise<Response> {
       name: input.name,
       description: input.description ?? null,
       model: input.model ?? "anthropic/claude-sonnet-5",
-      system_prompt: input.system_prompt,
+      system_prompt: prompt,
       is_active: true,
       is_default: false,
       created_by: authUser.id,
@@ -182,7 +203,7 @@ export async function POST(req: NextRequest): Promise<Response> {
     .single();
 
   if (error || !data) {
-    return fail("internal_error", "Erro ao criar agent.", 500, { requestId });
+    return fail("internal_error", t("Erro ao criar agent."), 500, { requestId });
   }
   return ok(data, { status: 201, requestId });
 }
