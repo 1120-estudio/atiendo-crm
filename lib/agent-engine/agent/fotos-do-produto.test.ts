@@ -82,6 +82,27 @@ describe("prepararFotosDoProduto — a foto do catálogo vai para a pasta da con
     expect(r.ok && { tinha: r.tinha, jaEnviadas: r.jaEnviadas }).toEqual({ tinha: 1, jaEnviadas: 1 });
   });
 
+  it.each([
+    ["Mandame otra foto de la cámara SF340", false],
+    ["Envíame una foto diferente de la cámara SF340", true],
+    ["Quiero ver la foto de la cámara SF340", true],
+    ["No me reenvíes la misma foto, mandame otra de la cámara SF340", true],
+  ] as const)("não repete a foto já enviada: %s (flag: %s)", async (pedidoCliente, reenviar) => {
+    const destino = `${ORG}/${CONVERSA}/catalogo-${CAPA.split('/').pop()}`;
+    const input = { tenantId: ORG, conversationId: CONVERSA, codigo: 'SF340', pedidoCliente, reenviar };
+    const copiar = vi.fn(async () => true);
+    const semAlternativa = banco({ id: PRODUTO, fotos: [CAPA] }, [destino]);
+    expect(await prepararFotosDoProduto(semAlternativa.db, copiar, input))
+      .toEqual({ ok: true, fotos: [], tinha: 0, jaEnviadas: 1 });
+    expect(copiar).not.toHaveBeenCalled();
+
+    const comAlternativa = banco({ id: PRODUTO, fotos: [CAPA, SEGUNDA] }, [destino]);
+    const resultado = await prepararFotosDoProduto(comAlternativa.db, copiar, input);
+    expect(resultado.ok && resultado.fotos).toHaveLength(1);
+    expect(copiar).toHaveBeenCalledExactlyOnceWith(SEGUNDA,
+      `${ORG}/${CONVERSA}/catalogo-${SEGUNDA.split('/').pop()}`);
+  });
+
   it("copia cada foto para whatsapp-media/<org>/<conversa>/, na ordem da tela", async () => {
     const { db, query } = banco({ id: PRODUTO, fotos: [CAPA, SEGUNDA] });
     const copiar = vi.fn(async () => true);

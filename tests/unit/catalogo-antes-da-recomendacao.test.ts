@@ -18,6 +18,22 @@ describe('catálogo antes da recomendação', () => {
   it('não impõe ferramenta que o agente não tem', () => {
     expect(avaliarConsultaCatalogo('El precio es $20')).toEqual({ pass: true });
   });
+  it.each([
+    '¿Me compartís una captura del anuncio? Así te confirmo el precio exacto.',
+    '¿Me pasás el código? Así le puedo confirmar el precio correcto.',
+    'Mandame una captura. Así te digo el precio.',
+  ])('aceita pedir uma referência sem afirmar preço: %s', body => {
+    expect(avaliarConsultaCatalogo(body, { disponivel: true, consultou: false })).toEqual({ pass: true });
+  });
+  it.each([
+    '¿Me compartís una captura? Así te confirmo el precio exacto: ₡14.950.',
+    'La cámara está disponible. ¿Me compartís una captura? Así te confirmo el precio exacto.',
+    '¿Lo quieres inalámbrico o con cable? ¿Me pasás el código? Así te confirmo el precio.',
+    '¿Me compartís una captura? Así te confirmo el precio exacto. Cuesta 14950.',
+  ])('mantém o veto quando a pergunta inclui afirmações sem consulta: %s', body => {
+    expect(avaliarConsultaCatalogo(body, { disponivel: true, consultou: false }))
+      .toMatchObject({ pass: false, code: 'catalogo_sin_consulta' });
+  });
   it('só considera consulta concluída; recusas, falhas e chamadas em voo não contam', () => {
     const c = criarConsultaCatalogo();
     c.estado.disponivel = true;

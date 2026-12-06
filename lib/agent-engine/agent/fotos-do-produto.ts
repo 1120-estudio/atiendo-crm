@@ -21,7 +21,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 
 import type { Queryable } from '../queue/queue';
 import { OK_KINDS, type BubbleOutcome } from './split-message';
-import { solicitaFoto } from './pedido-de-foto';
+import { solicitaFoto, solicitaReenvioDaMesmaFoto } from './pedido-de-foto';
 
 /** Limite do WhatsApp para legenda, mantido para compatibilidade com consumidores existentes. */
 export const LIMITE_DA_LEGENDA = 1024;
@@ -158,7 +158,12 @@ export async function prepararFotosDoProduto(
   // saída efetivamente enviada/aceita neste atendimento evita a repetição;
   // tentativas falhas não consomem a foto. O pedido explícito permite reenviar.
   const enviadas = new Set<string>();
-  if (!(input.reenviar || solicitaFoto(input.pedidoCliente ?? '')) && destinos.length > 0) {
+  // No fluxo de conversa, o pedido real tem prioridade sobre o flag do modelo.
+  // Um pedido de outra foto não autoriza reenviar uma imagem já entregue.
+  const mesmoPedido = input.pedidoCliente === undefined
+    ? input.reenviar === true
+    : solicitaReenvioDaMesmaFoto(input.pedidoCliente);
+  if (!mesmoPedido && destinos.length > 0) {
     const { rows: anteriores } = await db.query<{ media_storage_path: string }>(
       `select distinct m.media_storage_path from messages m
          join conversations c on c.id = m.conversation_id

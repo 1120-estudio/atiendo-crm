@@ -5,7 +5,7 @@ function normalizar(texto: string): string {
 
 const FOTO = /\b(?:fotos?|fotografias?|imagen(?:es)?|imagens|imagem)\b/;
 
-/** Pedido direto permite enviar de novo; não depende de o modelo lembrar um flag. */
+/** Detecta um pedido de mídia, inclusive para resolver o SKU do turno. */
 export function solicitaFoto(pedido: string): boolean {
   const texto = normalizar(pedido);
   if (!FOTO.test(texto)) return false;
@@ -14,6 +14,16 @@ export function solicitaFoto(pedido: string): boolean {
   if (/\b(?:no|nao)\b/.test(texto)) return false;
   return /\b(?:reenviame|reenvia|reenviar(?:me|nos)?|reenvie|enviame|envianos|mandame|mandanos|pasame|comparteme|envia|envias|envie|manda|mandas|mande|enviar(?:me|nos)?|mandar(?:me|nos)?|pasar|compartir|mostrar(?:me)?|muestrame|ver)\b/.test(texto)
     || /\b(?:quiero|quero|necesito|preciso)\s+(?:(?:una|unas|la|las|uma|umas|a|as)\s+)?(?:fotos?|fotografias?|imagen(?:es)?|imagens|imagem)\b/.test(texto);
+}
+
+/** Só um pedido inequívoco da mesma imagem autoriza ignorar o histórico. */
+export function solicitaReenvioDaMesmaFoto(pedido: string): boolean {
+  const texto = normalizar(pedido);
+  if (!FOTO.test(texto) || /\b(?:no|nao|nunca|sin|sem)\b/.test(texto)) return false;
+  // Em pedidos mistos, preferir não repetir a mídia já entregue.
+  if (/\b(?:otr[ao]s?|outr[ao]s?|diferentes?|distint[ao]s?|(?:mas|mais)\s+(?:fotos?|fotografias?|imagen(?:es)?|imagens)|(?:vistas?|angulos?)\s+(?:nuev[ao]s?|nov[ao]s?))\b/.test(texto.replace(/\botra vez\b/g, ''))) return false;
+  const mesma = /\b(?:mism[ao]s?|mesm[ao]s?)\s+(?:fotos?|fotografias?|imagen(?:es)?|imagens|imagem)\b/;
+  return solicitaFoto(texto) && (mesma.test(texto) || /\b(?:reenviame|reenvia|reenviar(?:me|nos)?|reenvie|otra vez|de nuevo|de novo|novamente)\b/.test(texto));
 }
 
 /** Veta uma promessa concreta de foto quando não há foto preparada para enviar. */
