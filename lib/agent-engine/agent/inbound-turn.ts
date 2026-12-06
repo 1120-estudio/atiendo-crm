@@ -3536,18 +3536,6 @@ async function executarTurnoDoAgente(
               return enviarComFotos(finalBody, fotosDoProduto, {
                 sleep,
                 jitter,
-                restantes: () => enviarGaleria
-                  ? MAX_FOTOS_GALERIA_SOLICITADA - fotosGaleriaTentadas
-                  : restamEnviosNormais(),
-                enviarFoto: async (foto, legenda) => {
-                  if (enviarGaleria) fotosGaleriaTentadas += 1;
-                  const resultado = await enviar(legenda, foto);
-                  if (resultado.kind === 'sent' || resultado.kind === 'already_sent' || resultado.kind === 'queued') {
-                    fotosEnviadasNestaChamada += 1;
-                    fotosEnviadasNesteTurno.add(foto.storagePath);
-                  }
-                  return resultado;
-                },
                 enviarTexto: (texto) =>
                   sendInBubbles(texto, {
                     enabled: agentConfig?.splitMessages ?? false,
@@ -3561,6 +3549,18 @@ async function executarTurnoDoAgente(
                     // issue #654. Neste ponto fica só o jitter anti-ban entre bolhas.
                     send: (bubble) => enviar(bubble),
                   }),
+                restantes: () => enviarGaleria
+                  ? MAX_FOTOS_GALERIA_SOLICITADA - fotosGaleriaTentadas
+                  : restamEnviosNormais(),
+                enviarFoto: async (foto, legenda) => {
+                  if (enviarGaleria) fotosGaleriaTentadas += 1;
+                  const resultado = await enviar(legenda, foto);
+                  if (resultado.kind === 'sent' || resultado.kind === 'already_sent' || resultado.kind === 'queued') {
+                    fotosEnviadasNestaChamada += 1;
+                    fotosEnviadasNesteTurno.add(foto.storagePath);
+                  }
+                  return resultado;
+                },
               });
             },
           };
