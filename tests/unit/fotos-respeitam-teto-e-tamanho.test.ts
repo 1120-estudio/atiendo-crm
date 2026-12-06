@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ler = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("fotos do catálogo", () => {
-  it("o send_message só manda as fotos que cabem no teto de mensagens do turno", () => {
+  it("as fotos normais respeitam o teto; apenas galeria pedida tem orçamento separado", () => {
     const turno = ler("lib/agent-engine/agent/inbound-turn.ts");
     const chamada = turno.slice(0, turno.indexOf("return enviarComFotos("));
     const recorte = chamada.slice(chamada.lastIndexOf("send: (finalBody"));
@@ -14,7 +14,11 @@ describe("fotos do catálogo", () => {
     // acima do teto de legenda, sai à parte e também gasta o teto. O
     // comportamento é provado em lib/agent-engine/agent/fotos-do-produto.test.ts.
     const envio = turno.slice(turno.indexOf("return enviarComFotos("));
-    expect(envio.slice(0, envio.indexOf("});"))).toMatch(/restantes:\s*\(\)\s*=>\s*maxSendsPerTurn\s*-\s*seq/);
+    expect(envio).toMatch(/restantes:\s*\(\)\s*=>\s*enviarGaleria\s*\? MAX_FOTOS_GALERIA_SOLICITADA - fotosGaleriaTentadas\s*:\s*restamEnviosNormais\(\)/);
+    expect(turno).toContain("maxSendsPerTurn - (seq - fotosGaleriaTentadas)");
+    expect(turno).toContain("solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas)");
+    expect(envio).toContain("fotosEnviadasNestaChamada += 1");
+    expect(envio).toContain("fotos_pendentes_por_limite");
     expect(recorte).not.toMatch(/fotosDoProduto\.slice\(0,/);
   });
 

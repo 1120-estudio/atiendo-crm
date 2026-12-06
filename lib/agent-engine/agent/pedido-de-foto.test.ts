@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { prometeFotoSemAnexo, solicitaFoto } from './pedido-de-foto';
+import { prometeFotoSemAnexo, solicitaFoto, solicitaGaleriaAdicional } from './pedido-de-foto';
 
 describe('pedido atual de foto', () => {
   it.each([
@@ -70,3 +70,29 @@ describe('não afirmar envio de foto sem anexo', () => {
   });
 });
 
+
+describe('orçamento extra só para a galeria pedida pelo cliente', () => {
+  it.each([
+    ['¿Me mandás más fotos del microscopio?', 0],
+    ['¿Tenés más fotos?', 2],
+    ['Más fotos por favor', 0],
+    ['¿Podés compartirme todas las imágenes?', 0],
+    ['Envie as outras fotos', 1],
+    ['Quisiera ver el artículo con fotos reales', 2],
+  ])('autoriza somente o pedido atual: %s', (pedido, anteriores) => {
+    expect(solicitaGaleriaAdicional(pedido, anteriores)).toBe(true);
+  });
+  it.each([
+    ['Quisiera saber qué incluye el microscopio', 0],
+    ['Envíame las fotos del microscopio', 0],
+    ['Quisiera ver el artículo con fotos reales', 0],
+    ['¿Me mandás otra foto?', 2],
+    ['Mándame una foto fuera de la caja', 2],
+    ['¿Me reenviás las mismas fotos?', 2],
+    ['No necesito más fotos', 2],
+    ['Ya me llegaron más fotos', 2],
+    ['Quiero ver una cámara de fotos', 2],
+  ])('não amplia o teto normal: %s', (pedido, anteriores) => {
+    expect(solicitaGaleriaAdicional(pedido, anteriores)).toBe(false);
+  });
+});

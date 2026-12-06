@@ -286,6 +286,20 @@ describe("enviarComFotos — texto e fotos têm envios independentes", () => {
     });
   });
 
+  it("galeria pedida: texto separado e seis fotos pendentes, em ordem e com pausa", async () => {
+    const c = canal();
+    const fotos = Array.from({ length: 6 }, (_, i) => ({
+      ...FOTO_1, storagePath: `${ORG}/${CONVERSA}/catalogo-galeria-${i}.jpg`,
+    }));
+    await enviarComFotos("Te comparto más vistas.", fotos, {
+      ...c.opts,
+      restantes: () => 10 - c.enviados.filter((m) => m.tipo === "foto").length,
+    });
+    expect(c.enviados[0]?.tipo).toBe("texto");
+    expect(c.enviados.slice(1).map((m) => m.foto)).toEqual(fotos.map((f) => f.storagePath));
+    expect(c.opts.sleep).toHaveBeenCalledTimes(6);
+  });
+
   it("se o texto falha, nenhuma foto é tentada", async () => {
     const c = canal(["blocked"]);
     const r = await enviarComFotos("oi", [FOTO_1, FOTO_2], c.opts);
