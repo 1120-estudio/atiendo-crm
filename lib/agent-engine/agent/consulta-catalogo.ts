@@ -68,8 +68,16 @@ export function avaliarConsultaCatalogo(body: string, estado?: ConsultaCatalogo)
     }
     return { pass: true };
   }
-  const comercial = /[₡$€£]|\b(?:precio|preco|cuesta|custa|cost[oa]|estoque|stock|disponib\w*|disponive\w*|inalambric[oa]s?|sem fio|con cable|com fio|nuev[oa]s?|usad[oa]s?)\b/.test(texto) ||
-    /\b(?:incluye|inclui|tenemos|vendemos|recomiendo|recomendo|si tengo|tenho uma opcao)\b/.test(texto);
+  // Explicar para quê se pede a referência não afirma um preço. Só neutraliza
+  // a frase final sem valores após uma pergunta sobre a identidade do produto;
+  // todas as outras frases continuam passando pelo mesmo controle.
+  const pideReferencia = /[¿?]|\b(?:manda(?:me)?|envia(?:me)?|comparti(?:me)?|pasa(?:me)?)\b/.test(texto) &&
+    /\b(?:captura|codigo|referencia|modelo|cual de los dos)\b/.test(texto);
+  const paraConferencia = pideReferencia
+    ? texto.replace(/(?:^|[.!?]\s+)asi (?:te|le) (?:confirmo|digo|puedo confirmar) el precio(?: (?:exacto|correcto))?[.!]?\s*$/, '')
+    : texto;
+  const comercial = /[₡$€£]|\b(?:precio|preco|cuesta|custa|cost[oa]|estoque|stock|disponib\w*|disponive\w*|inalambric[oa]s?|sem fio|con cable|com fio|nuev[oa]s?|usad[oa]s?)\b/.test(paraConferencia) ||
+    /\b(?:incluye|inclui|tenemos|vendemos|recomiendo|recomendo|si tengo|tenho uma opcao)\b/.test(paraConferencia);
   if (!comercial) return { pass: true };
   return {
     pass: false,
