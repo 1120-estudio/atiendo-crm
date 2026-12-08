@@ -36,13 +36,13 @@ const produto: Produto = {
   updated_at: "2026-10-11T00:00:00Z",
 };
 const textos = { titulo: "Produtos", subtitulo: "", vazio: "", vazioDica: "", variantes: ["variante", "variantes"] as [string, string] };
-function tela(itens: Produto[], podeEditar = true, busca = "") {
+function tela(itens: Produto[], podeEditar = true, busca = "", urlsDasFotos = {}) {
   return (
     <ProdutosClient
       inicial={itens}
       busca={busca}
       moeda="COP"
-      urlsDasFotos={{}}
+      urlsDasFotos={urlsDasFotos}
       podeEditar={podeEditar}
       textos={textos}
     />
@@ -206,5 +206,23 @@ describe("gestão do catálogo", () => {
     expect(screen.getByText(/Cinco níveis/)).toBeInTheDocument();
     expect(screen.queryByTestId("editar-EST-1")).not.toBeInTheDocument();
     expect(screen.queryByTestId("excluir-EST-1")).not.toBeInTheDocument();
+  });
+
+  it("renders the main product gallery inside the grouped record without changing variant photo counts", () => {
+    const rosa: Produto = {
+      ...produto, id: "rosa", codigo: "SF340-V3657", nome: "Cámara Rosa", origem: "woocommerce",
+      woo_parent_id: 3656, woo_parent_nome: "Mini cámara", woo_seen_at: "2026-12-08T01:00:00Z",
+      woo_parent_fotos: ["family-one", "family-two", "family-one"], fotos: ["rose-only"],
+    };
+    const celeste: Produto = { ...rosa, id: "celeste", codigo: "SF340-V3658", nome: "Cámara Celeste", fotos: ["blue-only"] };
+    render(tela([rosa, celeste], true, "cámara", {
+      "family-one": "https://example.com/parent1.jpg", "family-two": "https://example.com/parent2.jpg",
+      "rose-only": "https://example.com/rosa.jpg", "blue-only": "https://example.com/celeste.jpg",
+    }));
+    const galeria = screen.getByTestId("galeria-woo-3656");
+    expect(within(galeria).getAllByRole("link")).toHaveLength(2);
+    expect(within(galeria).getByRole("link", { name: "Mini cámara · 1" })).toHaveAttribute("href", "https://example.com/parent1.jpg");
+    expect(screen.getByTestId("abrir-fotos-SF340-V3657")).toHaveTextContent("Fotos (1)");
+    expect(screen.getByTestId("abrir-fotos-SF340-V3658")).toHaveTextContent("Fotos (1)");
   });
 });

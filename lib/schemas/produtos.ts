@@ -148,6 +148,8 @@ export interface Produto {
   woo_parent_nome?: string | null;
   woo_parent_sku?: string | null;
   woo_disponivel?: boolean | null;
+  woo_parent_fotos?: string[] | null;
+  woo_seen_at?: string | null;
   woo_variant_attributes?: Array<{ name?: string; option?: string }> | null;
 }
 

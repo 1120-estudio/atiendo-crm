@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { apiClient } from "@/lib/api/client";
 import { MOEDA_PADRAO } from "@/lib/money";
-import { agruparFichas, urlDoCatalogo } from "@/lib/catalogo/agrupamento-woo";
+import { agruparFichas, galeriaDoPaiWoo, urlDoCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { formatPrecoDoCatalogo, precoParaEdicao } from "@/lib/catalogo/preco";
 import { precoParaCentavos, type Produto } from "@/lib/schemas/produtos";
 
@@ -720,7 +720,8 @@ export function ProdutosClient({
           {fichas.map(([chave, itens]) => {
             const primeiro = itens[0]!;
             if (!chave.startsWith("woo:")) return linhaProduto(primeiro);
-            const capa = itens.map((p) => p.fotos?.[0]).find((foto) => foto && urlsDasFotos[foto]);
+            const galeria = galeriaDoPaiWoo(itens).filter(foto => urlsDasFotos[foto]);
+            const capa = galeria[0] ?? itens.map((p) => p.fotos?.[0]).find((foto) => foto && urlsDasFotos[foto]);
             const nome = primeiro.woo_parent_nome?.trim() || primeiro.nome;
             return (
               <li key={chave} data-testid={`ficha-woo-${chave.slice(4)}`}>
@@ -743,6 +744,21 @@ export function ProdutosClient({
                       <span aria-hidden="true">⌄</span>
                     </span>
                   </summary>
+                  {galeria.length > 0 ? (
+                    <div className="border-t p-3" data-testid={`galeria-woo-${chave.slice(4)}`}>
+                      <p className="mb-2 text-sm font-medium">{t("Fotos")} · {nome}</p>
+                      <ul className="flex flex-wrap gap-2">
+                        {galeria.map((caminho, indice) => (
+                          <li key={caminho}>
+                            <a href={urlsDasFotos[caminho]} target="_blank" rel="noreferrer" aria-label={`${nome} · ${indice + 1}`}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={urlsDasFotos[caminho]} alt="" loading="lazy" className="h-14 w-14 rounded-md object-cover" />
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
                   <ul className="divide-y border-t bg-muted/20">
                     {itens.map((p) => linhaProduto(p, true))}
                   </ul>

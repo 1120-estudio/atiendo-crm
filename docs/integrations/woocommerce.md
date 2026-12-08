@@ -25,3 +25,5 @@ Ejecutar typecheck, lint, pruebas unitarias, `pnpm test:db` (incluye install/upd
 ## Conexiones del sistema
 
 Entrada: WooCommerce REST/webhooks → cola por organización → catálogo local → crm_search_products y fotos de send_message. Superficie y estado: Productos → WooCommerce. Registro: woocommerce.connected/state_changed/synced en auditoría. Recuperación: cursor persistente, lease y reintento; errores visibles en el panel. Pausar conserva las fichas e historial.
+
+La galería del producto variable se replica una vez en Orbit y se ve en su ficha agrupada. Las fotos específicas siguen asociadas a la variante; la nueva galería común no se incorpora a las fotos que WhatsApp envía para una variante. La próxima sincronización completa rellena las galerías existentes sin migración. Si falla una foto se conserva la última galería válida, se reintenta sin frenar precio/stock y se retiran las copias viejas cuando WooCommerce devuelve una nueva galería completa o una vacía.
