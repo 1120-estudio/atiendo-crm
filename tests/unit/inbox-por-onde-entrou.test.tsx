@@ -121,3 +121,22 @@ describe("o elo que some sem barulho", () => {
     expect(fonte).toMatch(/length > 1/);
   });
 });
+
+describe("etiquetas operacionais não viram venda confirmada", () => {
+  it("mostra uma etiqueta da conversa antes das etiquetas do contato, mesmo fora das duas primeiras", () => {
+    pintar({
+      ...base,
+      tags: ["posible pedido", "verificar comprobante"],
+      contacts: { ...base.contacts!, tags: ["vip", "novo", "outro", "posible pedido"] },
+    }, false);
+    const labels = screen.getAllByText(/verificar comprobante|posible pedido|^vip$/);
+    expect(labels.map((el) => el.textContent)).toEqual(["verificar comprobante", "posible pedido", "vip"]);
+    expect(screen.queryByText("(Contato)")).not.toBeInTheDocument();
+    expect(screen.queryByText(/venda confirmada|pago confirmado/i)).not.toBeInTheDocument();
+  });
+
+  it("identifica o marcador herdado do contato, sem atribuir o estado à conversa", () => {
+    pintar({ ...base, tags: [], contacts: { ...base.contacts!, tags: ["x", "y", "posible pedido"] } }, false);
+    expect(screen.getByText("posible pedido").parentElement).toHaveTextContent("(Contato)");
+  });
+});

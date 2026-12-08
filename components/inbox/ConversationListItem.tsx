@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { ConversationWithContact } from "@/hooks/inbox/useConversationsRealtime";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { phoneForDisplay } from "@/lib/channels/phone-variants";
+import { etiquetasDeAcompanhamento } from "@/lib/inbox/etiquetas-de-acompanhamento";
 
 interface Props {
   conversation: ConversationWithContact;
@@ -135,7 +136,10 @@ export function ConversationListItem({
   const c = conversation.contacts ?? null;
   const displayName = rotuloDoContato(c, t);
   const phoneFallback = c?.phone_number ? phoneForDisplay(c.phone_number) : "??";
-  const tags = c?.tags ?? [];
+  const etiquetasDaConversa = conversation.tags ?? [];
+  const etiquetasDoContato = c?.tags ?? [];
+  const acompanhamento = etiquetasDeAcompanhamento([...etiquetasDaConversa, ...etiquetasDoContato]);
+  const tags = etiquetasDoContato.filter((tag) => !acompanhamento.includes(tag));
   const visibleTags = tags.slice(0, 2);
   const overflow = tags.length - visibleTags.length;
   const preview = conversation.last_message_preview?.trim() || t("Sem mensagens");
@@ -194,6 +198,7 @@ export function ConversationListItem({
   const rotuloCanal = canal?.phone_number ?? canal?.display_name ?? null;
 
   const temSelos =
+    acompanhamento.length > 0 ||
     visibleTags.length > 0 ||
     (mostrarAtendente && comando.quem === "humano") ||
     (mostrarCanal && rotuloCanal != null) ||
@@ -299,6 +304,14 @@ export function ConversationListItem({
 
         {temSelos && (
           <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            {acompanhamento.map((tag) => (
+              <span key={tag} className="inline-flex items-center gap-1">
+                <ChipDeEtiqueta tag={tag} className="h-4 px-1.5 text-[10px]" />
+                {!etiquetasDaConversa.includes(tag) && (
+                  <span className="text-[10px] text-text-muted">({t("Contato")})</span>
+                )}
+              </span>
+            ))}
             {visibleTags.map((t) => (
               <ChipDeEtiqueta key={t} tag={t} className="h-4 px-1.5 text-[10px]" />
             ))}
