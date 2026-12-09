@@ -40,7 +40,7 @@ export function OrderMessagePicker({ organizationId, conversationId, kind, value
         <select
           id={id} value={value} onChange={(event) => onChange(event.target.value)}
           required={required} disabled={disabled}
-          className="h-11 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 lg:h-9"
+          className="h-11 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 lg:h-9"
         >
           <option value="">{t("Selecione uma mensagem")}</option>
           {messages.map((message) => <option key={message.id} value={message.id}>

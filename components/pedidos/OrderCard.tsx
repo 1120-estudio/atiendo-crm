@@ -107,7 +107,7 @@ export function OrderCard({ order, organizationId, inChat, canWrite, canReverse 
       </div>
       {canWrite && !isTerminal && (
         <details className="text-sm text-text-muted">
-          <summary className="w-fit cursor-pointer rounded-sm px-1 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t("Mais opções")}</summary>
+          <summary className="w-fit cursor-pointer rounded-sm px-1 py-2 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring">{t("Mais opções")}</summary>
           <div className="flex flex-wrap gap-1">
             {order.stage !== "draft" && <Button variant="ghost" size="sm" onClick={() => setActive("invoice")}>{t(labelOfAction(order, "invoice"))}</Button>}
             {!order.attention_reason && <Button variant="ghost" size="sm" onClick={() => setActive("issue")}>{t("Sinalizar problema")}</Button>}

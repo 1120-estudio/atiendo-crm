@@ -49,7 +49,7 @@ function beginningOfMonth(today: string) {
 function NavLink({ active, href, children }: { active: boolean; href: string; children: string }) {
   return <Link href={href} aria-current={active ? "page" : undefined} scroll={false} prefetch={false}
     className={cn(
-      "flex min-h-11 shrink-0 items-center rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-h-9",
+      "flex min-h-11 shrink-0 items-center rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:min-h-9",
       active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
     )}>{children}</Link>;
 }
@@ -117,7 +117,7 @@ function DateFilters({ performance, tab, from, to, dateBasis }: {
       {!performance && <div className="space-y-2">
         <Label htmlFor={`${id}-basis`}>{t("Filtrar pela data de")}</Label>
         <select id={`${id}-basis`} name="basis" defaultValue={dateBasis}
-          className="h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-9">
+          className="h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring lg:h-9">
           <option value="created">{t("Criação do pedido")}</option>
           <option value="confirmed">{t("Confirmação do pedido")}</option>
           <option value="collected">{t("Recebimento do dinheiro")}</option>
