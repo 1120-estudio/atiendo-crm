@@ -980,6 +980,7 @@ jobs:
         inbox-rotulo-de-origem.spec.ts
         inbox-abas-espelham-o-comando.spec.ts
         inbox-conversas-e-casos.spec.ts
+        retail-orders.spec.ts
         busca-na-conversa.spec.ts
         email-da-instalacao-pela-tela.spec.ts
         central-avisos-resolver-em-lote.spec.ts

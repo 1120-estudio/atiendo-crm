@@ -62,6 +62,7 @@ import { BasesDoAgente, type MaterialDoAcervo } from "./BasesDoAgente";
 import { FunisDoAgente, type CoberturaPorFunil } from "./FunisDoAgente";
 import { PublishConfirmDialog } from "./PublishConfirmDialog";
 import { ComandosDoCelular } from "./ComandosDoCelular";
+import { RascunhosDePedidos } from "./RascunhosDePedidos";
 import { saveAgentDraftAction, publishAgentAction, createMcpAgentAction } from "../_actions";
 
 import {
@@ -1294,6 +1295,14 @@ export function AgentForm(props: Props) {
               disabled={disabled}
             />
           </Card>
+
+          {isEdit && (
+            <RascunhosDePedidos
+              agentId={props.agent.id}
+              initial={(props.agent.config ?? {}).order_drafts_enabled === true}
+              disabled={disabled}
+            />
+          )}
 
           {/* Comandos pelo celular (`#on`/`#off`, C-076). Salva em
               `ai_agents.config.aceita_comandos_celular`. */}

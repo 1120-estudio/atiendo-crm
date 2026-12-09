@@ -464,3 +464,4 @@ To re-apply on a fresh Supabase project, replay the migrations in version order 
 | `20261112200000` | `0451_escopos_leads_actividades` | Reutiliza el alcance calculado por organización para las lecturas de asesores en leads y actividades, conservando la visibilidad del lead padre. |
 
 | `20261116180000` | `0452_woocommerce_catalogo` | Conexión WooCommerce por organización, catálogo completo y WebP; secretos restringidos al servidor. |
+| `20261209040000` | `0453_retail_orders` | Pedidos de varejo nativos, com caixa auditável, fila e desempenho. |
