@@ -67,6 +67,30 @@ export function parseOrderDraftIntent(body: string): OrderDraftIntent | null {
   return null;
 }
 
+// The customer can give details in separate messages. Only an explicit yes
+// immediately after a delivered order recap authorizes using those details.
+export const ORDER_RECAP_INSTRUCTION = `Si ya corresponde pedir la confirmación final de un pedido y verificaste el producto/variante en el catálogo, incorpora al resumen habitual estas cuatro líneas consecutivas al final del mismo mensaje de texto:
+Pedido: 2 x SF123
+Pago: contra entrega
+Entrega: con envío
+¿Confirmás el pedido?
+El código y cantidad son ejemplos: reemplázalos por los reales, y para varios productos usa “2 x CÓDIGO, 1 x OTRO-CÓDIGO”. Para prepago usa “pago anticipado”; para retiro “retiro en tienda”. Conserva los nombres de los productos, importes y datos de entrega en el resumen normal antes de esas líneas. No agregues otras preguntas a ese mensaje. Usa lo que el cliente dijo en todo el chat, sin pedirle que escriba un código o repita los datos. No uses este formato para cotizaciones, ni si no sabes el código exacto, la cantidad o la modalidad. El cliente puede responder “sí” o “confirmo”. Si ya dio una confirmación válida, no la vuelvas a pedir ni digas que se confirmó un pago, se guardó o se despachó algo solo por esa respuesta.`;
+
+const RECAP_YES = /^(?:s[ií](?:[, ]+(?:confirmo(?: el pedido)?|correcto|est[aá] bien))?|confirmo(?: el pedido)?|(?:todo )?correcto)$/i;
+
+export function parseConfirmedOrderRecap(body: string, previous: string | null): OrderDraftIntent | null {
+  if (!previous || body.length > 60 || !RECAP_YES.test(normalize(body))) return null;
+  const lines = previous.trim().split(/\r?\n/).slice(-4);
+  if (lines.length !== 4) return null;
+  const [items, payment, delivery, confirm] = lines.map(line => line.trim());
+  if (!confirm || !/^¿Confirm[aá]s el pedido\?$/i.test(confirm)) return null;
+  const itemList = /^Pedido:[ \t]+(.+)$/i.exec(items ?? '')?.[1];
+  const method = /^Pago:[ \t]+(.+)$/i.exec(payment ?? '')?.[1];
+  const fulfillment = /^Entrega:[ \t]+(.+)$/i.exec(delivery ?? '')?.[1];
+  if (!itemList || !method || !fulfillment) return null;
+  return parseOrderDraftIntent(`Confirmo el pedido de ${itemList}, ${method}, ${fulfillment}`);
+}
+
 interface RuntimeDraftInput {
   enabled: boolean;
   acceptedReply: boolean;
@@ -106,14 +130,29 @@ export async function captureOrderDraft(
     // Unlike loadInboundBodyForJob, refuse any derived text (media, OCR,
     // transcription, document or image captions). Read the job's ID, not a
     // message selected from the context / controlled by the model.
-    const { rows } = await db.query<{ body: string | null }>(
-      `select body from public.messages
-       where organization_id=$1 and conversation_id=$2 and id=$3
-         and contact_id=$4 and direction='inbound' and type='text'`,
+    const { rows } = await db.query<{ body: string | null; previous_recap: string | null }>(
+      `with source as (
+         select id, body, sent_at from public.messages
+         where organization_id=$1 and conversation_id=$2 and id=$3
+           and contact_id=$4 and direction='inbound' and type='text'
+           and metadata->>'crm_hidden_at' is null
+       )
+       select source.body, case when prior.direction='outbound' and prior.sent_via='ai'
+          and prior.sent_at < source.sent_at and prior.type='text' and prior.status in ('sent','delivered','read')
+          then prior.body end as previous_recap
+       from source left join lateral (
+         select direction,sent_via,type,status,body,sent_at from public.messages
+         where organization_id=$1 and conversation_id=$2 and contact_id=$4
+           and id<>source.id and sent_at <= source.sent_at and sent_at >= source.sent_at - interval '24 hours'
+           and metadata->>'crm_hidden_at' is null
+         order by sent_at desc, created_at desc, id desc limit 1
+       ) prior on true`,
       [input.tenantId, input.conversationId, input.inboundMessageId, input.contactId],
     );
-    const body = rows[0]?.body;
-    const draft = body ? parseOrderDraftIntent(body) : null;
+    const message = rows[0];
+    const draft = message?.body
+      ? parseOrderDraftIntent(message.body) ?? parseConfirmedOrderRecap(message.body, message.previous_recap)
+      : null;
     if (!draft) return false;
     await guardServiceEffect();
     const result = await db.query<{ id: string | null }>(

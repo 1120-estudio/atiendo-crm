@@ -108,6 +108,18 @@ describe("Pedidos: etapas, cobro e dados de entrega", () => {
     expect(mock.get).toHaveBeenCalledWith(`/api/v1/retail-orders?conversation_id=${CHAT}&page=1`, expect.anything());
   });
 
+  it("expõe Novo pedido na conversa apenas para quem pode cadastrar", async () => {
+    mock.get.mockResolvedValue({ data: { orders: [], page: 1, total: 0 } });
+    const readOnly = withQueries(<ConversationOrders conversationId={CHAT} {...orderProps} canWrite={false} />);
+    expect(screen.queryByRole("button", { name: "Nuevo pedido" })).not.toBeInTheDocument();
+    readOnly.unmount();
+    withQueries(<ConversationOrders conversationId={CHAT} {...orderProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Nuevo pedido" }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    await waitFor(() => expect(mock.get).toHaveBeenCalledWith(`/api/v1/retail-orders?conversation_id=${CHAT}&page=1`, expect.anything()));
+    expect(mock.post).not.toHaveBeenCalled();
+  });
+
   it("não apresenta falha de carregamento como fila vazia", async () => {
     mock.get.mockRejectedValue(new Error("falha de rede"));
     withQueries(<OrdersWorkspace today="2026-12-08" {...orderProps} />);

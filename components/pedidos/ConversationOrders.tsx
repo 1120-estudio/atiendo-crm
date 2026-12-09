@@ -18,9 +18,10 @@ export function ConversationOrders({ conversationId, organizationId, canWrite, c
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [startNew, setStartNew] = useState(false);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1">
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={(next) => { setOpen(next); if (!next) setStartNew(false); }}>
         <SheetTrigger asChild>
           <Button variant="ghost" size="sm"><Receipt aria-hidden />{t("Pedidos desta conversa")}</Button>
         </SheetTrigger>
@@ -34,19 +35,24 @@ export function ConversationOrders({ conversationId, organizationId, canWrite, c
             organizationId={organizationId}
             canWrite={canWrite}
             canReverse={canReverse}
+            startNew={startNew}
           />}
         </SheetContent>
       </Sheet>
+      {canWrite && <Button variant="outline" size="sm" onClick={() => { setStartNew(true); setOpen(true); }}>
+        {t("Novo pedido")}
+      </Button>}
       <Button variant="link" size="sm" asChild><Link href="/app/pedidos">{t("Ver fila de pedidos")}</Link></Button>
     </div>
   );
 }
 
-function ConversationOrderList({ conversationId, organizationId, canWrite, canReverse }: {
+function ConversationOrderList({ conversationId, organizationId, canWrite, canReverse, startNew }: {
   conversationId: string; organizationId: string; canWrite: boolean; canReverse: boolean;
+  startNew: boolean;
 }) {
   const t = useT();
-  const [create, setCreate] = useState(false);
+  const [create, setCreate] = useState(startNew);
   const [page, setPage] = useState(1);
   const nextPage = () => setPage((current) => current + 1);
   const query = useOrders<OrderList>(organizationId, new URLSearchParams({
@@ -54,7 +60,7 @@ function ConversationOrderList({ conversationId, organizationId, canWrite, canRe
   }));
   return <div className="mt-4 space-y-4">
     {canWrite && !create && !query.isError && !query.isPending && <Button onClick={() => setCreate(true)}>{t("Novo pedido")}</Button>}
-    {canWrite && create && <OrderCreate organizationId={organizationId} conversationId={conversationId} onClose={() => { setCreate(false); setPage(1); }} />}
+    {canWrite && create && query.isSuccess && <OrderCreate organizationId={organizationId} conversationId={conversationId} onClose={() => { setCreate(false); setPage(1); }} />}
     {query.isPending ? <p role="status" className="text-sm text-text-muted">{t("Carregando pedidos…")}</p> :
       query.isError ? <div className="space-y-2">
         <p role="alert" className="text-sm text-error-fg">{t("Não foi possível carregar os pedidos.")}</p>

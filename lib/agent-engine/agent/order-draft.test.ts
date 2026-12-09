@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { withServiceJob } from '@/lib/atendimento/fronteira-server';
 import { agentConfigPatchSchema, agentConfigSchema } from '@/lib/ai/guardrails-schema';
-import { captureOrderDraft, parseOrderDraftIntent } from './order-draft';
+import { captureOrderDraft, parseOrderDraftIntent, parseConfirmedOrderRecap } from './order-draft';
 import type { JobRow, Queryable } from '../queue/queue';
 import type { Logger } from '../obs/logger';
 
@@ -66,7 +66,32 @@ describe('candidate input: explicit human text, no model-derived guess', () => {
   });
 });
 
-function fixture(options: { rawInbound?: string | null; stale?: boolean; dbDraft?: string | null; reject?: boolean } = {}) {
+const recap = [
+  'Te resumo: dos caminadoras, envío a Pavas, con los datos que me pasaste.',
+  'Pedido: 2 x SF1692',
+  'Pago: contra entrega',
+  'Entrega: con envío',
+  '¿Confirmás el pedido?',
+].join('\n');
+
+describe('confirmation of the immediately preceding order recap', () => {
+  it.each(['Sí', 'Confirmo el pedido', 'Sí, correcto', 'Todo correcto.'])(
+    'recognizes %s without asking the buyer to repeat the SKU',
+    (body) => expect(parseConfirmedOrderRecap(body, recap)).toEqual(expected),
+  );
+  it.each(['Sí, pero solo una', '¿Sí?', 'No confirmo', 'Sí, si llega hoy', 'Lo estoy pensando'])(
+    'does not treat %s as acceptance of the same order',
+    (body) => expect(parseConfirmedOrderRecap(body, recap)).toBeNull(),
+  );
+  it('does not use a quote, incomplete variant or multiple questions', () => {
+    expect(parseConfirmedOrderRecap('sí', recap.replace('¿Confirmás el pedido?', '¿Te cotizo?'))).toBeNull();
+    expect(parseConfirmedOrderRecap('sí', recap.replace('2 x SF1692', 'dos caminadoras'))).toBeNull();
+    expect(parseConfirmedOrderRecap('sí', recap + '\n¿Querés ver otro modelo?')).toBeNull();
+    expect(parseConfirmedOrderRecap('sí', null)).toBeNull();
+  });
+});
+
+function fixture(options: { rawInbound?: string | null; previousRecap?: string; stale?: boolean; dbDraft?: string | null; reject?: boolean } = {}) {
   let reads = 0;
   const query = vi.fn(async (sql: string, _params: unknown[]) => {
     if (sql.includes('from conversations c left join demandas')) {
@@ -74,7 +99,7 @@ function fixture(options: { rawInbound?: string | null; stale?: boolean; dbDraft
       return { rows: [{ ...boundary, status: options.stale && reads > 1 ? 'closed' : 'open', demanda_fechada_em: null }] };
     }
     if (sql.includes('from public.messages')) {
-      return { rows: options.rawInbound === null ? [] : [{ body: options.rawInbound ?? purchase }] };
+      return { rows: options.rawInbound === null ? [] : [{ body: options.rawInbound ?? purchase, previous_recap: options.previousRecap ?? null }] };
     }
     if (sql.includes('fn_create_agent_order_draft')) {
       if (options.reject) throw new Error('database exception with confidential internals');
@@ -102,6 +127,16 @@ describe('live worker order draft guard', () => {
         JSON.stringify([{ sku: 'SF1692', quantity: 2 }]),
       ]],
     ]);
+  });
+
+  it('creates one unpaid-draft request from a clear confirmation and a verified prior recap', async () => {
+    const { db, log, query } = fixture({ rawInbound: 'Sí', previousRecap: recap });
+    expect(await withServiceJob(db, job, () => captureOrderDraft(db, log, allowed))).toBe(true);
+    const [readSql] = query.mock.calls.find(([sql]) => sql.includes('from public.messages')) ?? [];
+    expect(readSql).toContain("prior.sent_via='ai'");
+    expect(readSql).toContain("prior.status in ('sent','delivered','read')");
+    expect(readSql).toContain('prior.sent_at < source.sent_at');
+    expect(query.mock.calls.filter(([sql]) => sql.includes('fn_create_agent_order_draft'))).toHaveLength(1);
   });
 
   it('writes nothing when disabled, unanswered, or invoked without its job/boundary', async () => {

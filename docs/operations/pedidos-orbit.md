@@ -2,12 +2,12 @@
 
 Módulo de CRM para pedidos en CRC. No modifica las órdenes importadas, Leads, campañas, inventario, mensajería ni automatizaciones de Meta.
 
-1. Abre **Pedidos** desde la conversación. Selecciona el SKU y la variante exacta, cantidad, pago y entrega. Vincula el mensaje de entrega sin copiar sus datos. Confirma el costo de envío. Orbit toma el precio del SKU al guardar; el borrador no reserva existencias.
+1. Pulsa **Nuevo pedido** debajo del encabezado de la conversación. **Pedidos de esta conversación** abre el historial del chat. Selecciona el SKU y la variante exacta, cantidad, pago y entrega. Vincula el mensaje de entrega sin copiar sus datos. Confirma el costo de envío. Orbit toma el precio del SKU al guardar; el borrador no reserva existencias.
 2. **Prepago:** vincula el mensaje de comprobante y valida el ingreso en la fuente de pago. Solo entonces usa **Confirmar pago**. El módulo no analiza el archivo. Si el importe no coincide, el pedido pasa a **Requiere atención** sin ingreso.
 3. **Contraentrega:** confirma el pedido con datos completos; registra despacho y entrega, o entrega al retirar. Solo cuando el negocio recibe el dinero usa **Registrar cobro**, con la fecha efectiva. Entregado no implica cobrado.
 4. Vincula la factura como referencia, no como prueba de pago. Los gestores pueden estornar un cobro total con motivo, sin borrar el movimiento. Pagos y devoluciones parciales son excepciones que se escalan; la cancelación conserva el historial.
 5. **Rendimiento** agrupa confirmaciones por fecha de confirmación, y cobros y estornos por la fecha efectiva en Costa Rica. Separa producto y envío. Neto = producto + envío − devoluciones. Las colas reflejan pendientes actuales.
-6. Borradores automáticos: opción por agente, apagada inicialmente. Si el mensaje actual deja inequívocos el SKU, cantidad, forma de pago y tipo de entrega, el agente puede preparar un borrador. La asesora confirma datos y envío, no se envía nada por este paso ni se lee un archivo para generarlo. El flujo manual cubre los chats ambiguos.
+6. Borradores automáticos: opción por agente, apagada inicialmente. El agente puede usar los datos que recibió en varios mensajes y enviarlos en un solo resumen de cierre. Un “sí” directo al resumen completo, o una confirmación completa por escrito, puede generar un borrador. La referencia y variante se validan en el catálogo. Cuando coincide con el turno de pase a una persona, el borrador se intenta registrar antes del pase. La asesora revisa datos, envío y cobro: este paso no envía mensajes adicionales ni lee comprobantes. Si falta una elección, hay una condición o cambió el pedido, no se usa el resumen anterior.
 
 ## Operación del sistema
 
