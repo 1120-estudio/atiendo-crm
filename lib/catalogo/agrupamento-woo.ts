@@ -21,6 +21,23 @@ export function idPaiWoo(p: IdentidadeCatalogo): string | null {
   return /^[1-9]\d*$/.test(id) ? id : null;
 }
 
+/** Área compartilhada da família Woo; nunca confundir com a pasta da variante. */
+export function donoDaGaleriaPaiWoo(id: number | string): string {
+  return `woo-parent-${id}`;
+}
+
+export function galeriaDoPaiWoo<T extends IdentidadeCatalogo & {
+  woo_parent_fotos?: string[] | null;
+  woo_seen_at?: string | null;
+}>(variantes: readonly T[]): string[] {
+  let maisRecente: T | undefined;
+  for (const variante of variantes) {
+    if (!idPaiWoo(variante) || !Array.isArray(variante.woo_parent_fotos)) continue;
+    if (!maisRecente || (variante.woo_seen_at ?? "") > (maisRecente.woo_seen_at ?? "")) maisRecente = variante;
+  }
+  return [...new Set(maisRecente?.woo_parent_fotos ?? [])];
+}
+
 export function chaveDaFicha(p: IdentidadeCatalogo): string {
   const pai = idPaiWoo(p);
   return pai ? `woo:${pai}` : `produto:${p.id}`;

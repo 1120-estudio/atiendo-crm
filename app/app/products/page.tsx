@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
-import { agruparFichas, paginarFichas, urlDoCatalogo, validarBuscaCatalogo, type IndiceCatalogo } from "@/lib/catalogo/agrupamento-woo";
+import { agruparFichas, donoDaGaleriaPaiWoo, galeriaDoPaiWoo, idPaiWoo, paginarFichas, urlDoCatalogo, validarBuscaCatalogo, type IndiceCatalogo } from "@/lib/catalogo/agrupamento-woo";
 import { BUCKET_DAS_FOTOS, fotoPertenceAoProduto } from "@/lib/catalogo/fotos";
 import { moedaDaOrganizacao } from "@/lib/catalogo/moeda-da-org";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -78,7 +78,8 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
     ];
     const colunas = COLUNAS_DO_PRODUTO +
       ", woo_parent_id, woo_disponivel, woo_parent_nome:ficha_woocommerce->parent->>name" +
-      ", woo_parent_sku:ficha_woocommerce->parent->>sku, woo_variant_attributes:ficha_woocommerce->attributes";
+      ", woo_parent_sku:ficha_woocommerce->parent->>sku, woo_variant_attributes:ficha_woocommerce->attributes" +
+      ", woo_seen_at, woo_parent_fotos:ficha_woocommerce->orbit_parent_gallery->fotos";
     const carregados: Produto[] = [];
     for (let inicio = 0; ; inicio += lote) {
       const { data, error } = await supabase.from("catalog_products")
@@ -98,14 +99,23 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
   // O bucket é privado: a tela recebe URL assinada de 1 h, montada aqui. Só
   // caminho que é DO produto (ver `fotoPertenceAoProduto`) — a assinatura é
   // por service role, e a linha é gravável pelo PostgREST.
-  const caminhos = produtos.flatMap((p) =>
+  const caminhos = new Set(produtos.flatMap((p) =>
     (p.fotos ?? []).filter((c) => fotoPertenceAoProduto(c, activeOrg.orgId, p.id)),
-  );
+  ));
+  for (const variantes of agruparFichas(produtos).values()) {
+    const pai = variantes[0] && idPaiWoo(variantes[0]);
+    if (!pai) continue;
+    for (const caminho of galeriaDoPaiWoo(variantes)) {
+      if (typeof caminho === "string" && fotoPertenceAoProduto(caminho, activeOrg.orgId, donoDaGaleriaPaiWoo(pai))) {
+        caminhos.add(caminho);
+      }
+    }
+  }
   const urlsDasFotos: Record<string, string> = {};
-  if (caminhos.length > 0) {
+  if (caminhos.size > 0) {
     const { data: assinadas } = await createAdminClient()
       .storage.from(BUCKET_DAS_FOTOS)
-      .createSignedUrls(caminhos, 3600);
+      .createSignedUrls([...caminhos], 3600);
     for (const a of assinadas ?? []) {
       if (a.path && a.signedUrl) urlsDasFotos[a.path] = a.signedUrl;
     }
