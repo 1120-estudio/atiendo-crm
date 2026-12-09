@@ -1758,6 +1758,9 @@ export const DICIONARIO: Traducoes = {
   "Buscar mensagens…": { es: "Buscar mensajes…" },
   "Todos os números": { es: "Todos los números" },
   "Todas as tags": { es: "Todas las etiquetas" },
+  "Etiquetas de acompanhamento (não confirmam uma venda)": {
+    es: "Etiquetas de seguimiento (no confirman una venta)",
+  },
   "Apenas não lidos": { es: "Solo no leídos" },
   "Não lidos": { es: "No leídos" },
   Fila: { es: "Cola" },

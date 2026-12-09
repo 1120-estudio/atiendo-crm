@@ -81,6 +81,30 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe("atalhos de acompanhamento da caixa de entrada", () => {
+  it("usa a etiqueta exata e conserva a aba, a busca, o número e os não lidos", () => {
+    tagsRef.current = ["posible pedido", "Verificar comprobante", "venda confirmada"];
+    const value = { ...VALUE, channel_session_id: "canal-1", search: "nome", onlyUnread: true };
+    const onChange = vi.fn();
+    const { rerender } = render(<InboxFilters value={value} onChange={onChange} />);
+    const receipt = screen.getByRole("button", { name: "Verificar comprobante" });
+    expect(screen.queryByRole("button", { name: "venda confirmada" })).not.toBeInTheDocument();
+    fireEvent.click(receipt);
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, tag: "Verificar comprobante" });
+    rerender(<InboxFilters value={{ ...value, tag: "Verificar comprobante" }} onChange={onChange} />);
+    expect(receipt).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(receipt);
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, tag: undefined });
+  });
+
+  it("não exibe atalhos se nenhuma etiqueta de acompanhamento estiver cadastrada", () => {
+    tagsRef.current = ["vip"];
+    render(<InboxFilters value={VALUE} onChange={() => {}} />);
+    expect(screen.queryByRole("button", { name: "posible pedido" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "verificar comprobante" })).not.toBeInTheDocument();
+  });
+});
+
 describe("visibleInboxTabs (lógica pura de visões)", () => {
   it("agent em own_and_unassigned NÃO vê 'all'", () => {
     expect(visibleInboxTabs("agent", "own_and_unassigned")).not.toContain("all");

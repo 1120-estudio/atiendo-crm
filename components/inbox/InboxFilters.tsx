@@ -20,6 +20,7 @@ import { useContactTagVocabulary } from "@/hooks/contacts/useContactTagVocabular
 import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
 import { useConversationCounts } from "@/hooks/inbox/useConversationCounts";
 import type { Role, VisibilityMode } from "@/lib/auth/types";
+import { etiquetasDeAcompanhamento } from "@/lib/inbox/etiquetas-de-acompanhamento";
 
 export type InboxTab = "unassigned" | "mine" | "all" | "closed" | "archived" | "ai";
 
@@ -237,6 +238,10 @@ export function InboxFilters({ value, onChange }: Props) {
     vocabularioConhecido &&
     !vocabularioDoSeletor.includes(value.tag);
   const mostrarSeletorDeTag = vocabularioDoSeletor.length > 0 || tagForaDoVocabulario;
+  const etiquetasDeAtalho = etiquetasDeAcompanhamento([
+    ...(tagVocabulary ?? (vocabularioConhecido ? vocabularioDoSeletor : [])),
+    ...(value.tag ? [value.tag] : []),
+  ]);
 
   // O timer lê o valor MAIS RECENTE, não o do render em que foi agendado.
   //
@@ -399,6 +404,34 @@ export function InboxFilters({ value, onChange }: Props) {
               </Select>
             )}
           </div>
+        )}
+
+        {etiquetasDeAtalho.length > 0 && (
+          <fieldset>
+            <legend className="mb-1 text-[11px] text-muted-foreground">
+              {t("Etiquetas de acompanhamento (não confirmam uma venda)")}
+            </legend>
+            <div className="flex flex-wrap gap-1.5">
+              {etiquetasDeAtalho.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  aria-pressed={value.tag === tag}
+                  onClick={() => onChange({ ...value, tag: value.tag === tag ? undefined : tag })}
+                  className={cn(
+                    "inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-xs",
+                    "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring",
+                    value.tag === tag
+                      ? "border-accent bg-accent-soft text-accent"
+                      : "border-border text-text-muted hover:bg-surface-elevated",
+                  )}
+                >
+                  <PontoDaEtiqueta tag={tag} />
+                  {tag}
+                </button>
+              ))}
+            </div>
+          </fieldset>
         )}
       </div>
 
