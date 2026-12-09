@@ -277,6 +277,7 @@ test.describe("busca dentro da conversa", () => {
       "a conversa B tem o termo e ganhou a marca da busca feita em A",
     ).toHaveCount(0);
     const lupaB = page.getByRole("button", { name: "Buscar nesta conversa" });
+    await expect(lupaB).toHaveCount(1);
     await expect(lupaB).toHaveAttribute("aria-expanded", "false");
     await page.screenshot({ path: path.join(EVIDENCE, "2-outra-conversa-sem-busca.png") });
 

@@ -74,17 +74,21 @@ export function OrderCreate({ organizationId, conversationId, onClose }: {
       results.isPending ? <p className="text-sm text-text-muted" role="status">{t("Buscando produtos…")}</p> :
       results.isError ? <p className="text-sm text-error-fg" role="alert">{t("Não foi possível consultar o catálogo.")}</p> :
       results.data?.length ? <ul className="max-h-60 divide-y divide-border overflow-y-auto rounded-md border border-border">
-        {results.data.map((product) => <li key={product.id} className="flex items-center justify-between gap-2 p-2">
-          <div className="min-w-0">
-            <p className="break-words text-sm font-medium">{product.nome}</p>
-            <p className="text-xs text-text-muted">{product.codigo} · {moneyCRC(product.preco_cents)}</p>
-          </div>
-          <Button
-            type="button" variant="outline" size="sm"
-            disabled={mutation.isPending || lines.length >= 10 || lines.some((line) => line.product.id === product.id)}
-            onClick={() => setLines((current) => [...current, { product, quantity: "1" }])}
-          >{lines.some((line) => line.product.id === product.id) ? t("Incluído") : t("Adicionar")}</Button>
-        </li>)}
+        {results.data.map((product) => {
+          const added = lines.some((line) => line.product.id === product.id);
+          const add = () => setLines((current) => [...current, { product, quantity: "1" }]);
+          return <li key={product.id} className="flex items-center justify-between gap-2 p-2">
+            <div className="min-w-0">
+              <p className="break-words text-sm font-medium">{product.nome}</p>
+              <p className="text-xs text-text-muted">{product.codigo} · {moneyCRC(product.preco_cents)}</p>
+            </div>
+            <Button
+              type="button" variant="outline" size="sm"
+              onClick={add}
+              disabled={mutation.isPending || lines.length >= 10 || added}
+            >{added ? t("Incluído") : t("Adicionar")}</Button>
+          </li>;
+        })}
       </ul> : <p className="text-sm text-text-muted" role="status">{t("Nenhum produto disponível para este pedido.")}</p>
     )}
     <form className="space-y-4" onSubmit={create}>

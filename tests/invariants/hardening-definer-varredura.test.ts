@@ -67,6 +67,14 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
   {
+    fn: "fn_retail_order_command(uuid,uuid,text,jsonb)",
+    razao:
+      "POST app/api/v1/retail-orders/route.ts uses the signed-in session client. " +
+      "The RPC requires auth.uid() and rechecks tenant membership, write role, support scope, MFA " +
+      "and access to the conversation before mutating the order, ledger and audit in one transaction. " +
+      "The actor comes from the authenticated session, not the command payload.",
+  },
+  {
     fn: "fn_finalizar_comanda(uuid,uuid,uuid,integer)",
     razao:
       "POST app/api/v1/financeiro/comandas/[id]/finalizar/route.ts e " +

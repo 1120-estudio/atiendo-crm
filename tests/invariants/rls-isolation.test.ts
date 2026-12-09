@@ -110,6 +110,7 @@ beforeAll(() => {
       v_sale uuid;
       v_camp    uuid;
       v_sale_item uuid;
+      v_retail_order uuid;
     begin
       foreach v_org in array array['${ORG_A}'::uuid, '${ORG_B}'::uuid] loop
         select id into v_sess from public.channel_sessions where organization_id = v_org limit 1;
@@ -131,6 +132,19 @@ beforeAll(() => {
         if not exists (select 1 from public.messages where organization_id = v_org) then
           insert into public.messages (organization_id, conversation_id, channel_session_id, contact_id, type, direction, body)
             values (v_org, v_conv, v_sess, v_contact, 'text', 'inbound', 'rls invariant probe');
+        end if;
+
+        -- Native orders and their cash/operation journal are private to each org.
+        select id into v_retail_order from public.retail_orders
+          where organization_id = v_org and conversation_id = v_conv;
+        if v_retail_order is null then
+          insert into public.retail_orders
+            (organization_id, conversation_id, method, delivery, items, product_cents, shipping_cents, currency)
+          values (v_org, v_conv, 'cod', 'pickup', '[{"sku":"RLS-001","quantity":1}]'::jsonb, 120000, 0, 'CRC')
+          returning id into v_retail_order;
+          insert into public.retail_order_events
+            (request_id, organization_id, order_id, action, effective_at)
+          values (gen_random_uuid(), v_org, v_retail_order, 'create', now());
         end if;
 
         -- migration 0419 — o rascunho sugerido por integração (#1611): o TEXTO
@@ -518,6 +532,8 @@ beforeAll(() => {
  * cabeçalho do caso de `contact_field_proposals` abaixo.
  */
 export const TABLES = [
+  "retail_orders",
+  "retail_order_events",
   "conversations",
   "messages",
   "contacts",

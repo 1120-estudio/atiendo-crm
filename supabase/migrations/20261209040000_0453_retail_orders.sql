@@ -13,7 +13,7 @@ create table if not exists public.retail_orders (
   shipping_ready boolean not null default true,
   source_message_id uuid references public.messages(id) on delete set null,
   shipping_cents bigint not null check (shipping_cents between 0 and 100000000),
-  total_cents bigint generated always as (product_cents + shipping_cents) stored,
+  order_total_cents bigint generated always as (product_cents + shipping_cents) stored,
   currency text not null check (currency = 'CRC'),
   stage text not null default 'draft' check (stage in ('draft','confirmed','dispatched','delivered','cancelled')),
   payment_status text not null default 'unpaid' check (payment_status in ('unpaid','paid','reversed')),
@@ -259,7 +259,7 @@ begin
             and (o.delivery='pickup' or (o.delivery_message_id is not null and o.shipping_ready)))
           or (o.method='cod' and o.stage='delivered' and o.payment_status='unpaid'))
         then raise exception 'invalid_stage' using errcode='PT409'; end if;
-        if (p_payload->>'amount_cents')::bigint is distinct from o.total_cents then
+        if (p_payload->>'amount_cents')::bigint is distinct from o.order_total_cents then
           o.attention_reason := 'amount_mismatch';
         else
           cash := 'collection'; o.payment_status := 'paid';

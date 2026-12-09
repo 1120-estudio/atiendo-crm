@@ -21,7 +21,9 @@ export function ConversationOrders({ conversationId, organizationId, canWrite, c
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1">
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild><Button variant="ghost" size="sm"><Receipt aria-hidden />{t("Pedidos desta conversa")}</Button></SheetTrigger>
+        <SheetTrigger asChild>
+          <Button variant="ghost" size="sm"><Receipt aria-hidden />{t("Pedidos desta conversa")}</Button>
+        </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-[min(33rem,100vw)] sm:max-w-none">
           <SheetHeader className="pr-6">
             <SheetTitle>{t("Pedidos desta conversa")}</SheetTitle>
@@ -46,6 +48,7 @@ function ConversationOrderList({ conversationId, organizationId, canWrite, canRe
   const t = useT();
   const [create, setCreate] = useState(false);
   const [page, setPage] = useState(1);
+  const nextPage = () => setPage((current) => current + 1);
   const query = useOrders<OrderList>(organizationId, new URLSearchParams({
     conversation_id: conversationId, page: String(page),
   }));
@@ -61,7 +64,7 @@ function ConversationOrderList({ conversationId, organizationId, canWrite, canRe
         canWrite={canWrite} canReverse={canReverse} />)}
     {query.data && (query.data.total > 25 || page > 1) && <div className="flex gap-2">
       <Button variant="outline" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>{t("Anterior")}</Button>
-      <Button variant="outline" size="sm" disabled={page * 25 >= query.data.total} onClick={() => setPage(page + 1)}>{t("Próxima")}</Button>
+      <Button variant="outline" size="sm" onClick={nextPage} disabled={query.data.total <= page * 25}>{t("Próxima")}</Button>
     </div>}
   </div>;
 }

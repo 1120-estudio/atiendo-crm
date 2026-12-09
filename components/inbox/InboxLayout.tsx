@@ -571,7 +571,7 @@ export function InboxLayout({ initialSelectedId = null, rascunho = null, workspa
             />
             {orgId && !selectedConversation.is_group && roleAtLeast(activeOrg?.role, "viewer") && (
               <ConversationOrders
-                key={selectedConversation.id}
+                key={`orders:${selectedConversation.id}`}
                 conversationId={selectedConversation.id}
                 organizationId={orgId}
                 canWrite={!supportReadonly && roleAtLeast(activeOrg?.role, "agent")}

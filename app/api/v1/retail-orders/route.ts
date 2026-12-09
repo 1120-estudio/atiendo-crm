@@ -1,12 +1,14 @@
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
+import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { fail, ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 import { costaRicaToday, localRange, retailCommand, retailQuery, type RetailOrder } from "@/lib/retail-orders/model";
 
 export const dynamic = "force-dynamic";
 const pageSize = 25;
-const fields = "id,conversation_id,method,delivery,delivery_message_id,receipt_message_id,items,product_cents,shipping_cents,total_cents,shipping_ready,stage,attention_reason,payment_status,invoice,version,created_at,confirmed_at,updated_at,lane,conversations(contact_id,contacts(name,display_name))";
+const fields = "id,conversation_id,method,delivery,delivery_message_id,receipt_message_id,items,product_cents,shipping_cents,total_cents:order_total_cents,shipping_ready,stage,attention_reason,payment_status,invoice,version,created_at,confirmed_at,updated_at,lane,conversations(contact_id,contacts(name,display_name))";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 type JoinedOrder = Omit<RetailOrder, "customer_name"> & { conversations: {
@@ -14,10 +16,10 @@ type JoinedOrder = Omit<RetailOrder, "customer_name"> & { conversations: {
 } | null };
 
 function renderOrder({ conversations, ...data }: JoinedOrder): RetailOrder {
-  return { ...data, customer_name: conversations?.contacts?.display_name || conversations?.contacts?.name || null };
+  return { ...data, customer_name: nomeDoContato(conversations?.contacts) };
 }
-function error() {
-  return fail("upstream_unavailable", "No se pudieron cargar los pedidos. Intenta de nuevo.", 503);
+function error(t: (text: string) => string) {
+  return fail("upstream_unavailable", t("Não foi possível carregar os pedidos. Tente novamente."), 503);
 }
 async function canSeeChat(db: Db, org: string, id: string) {
   const { data, error } = await db.from("conversations").select("id").eq("organization_id", org).eq("id", id).eq("is_group", false).maybeSingle();
@@ -27,43 +29,44 @@ async function canSeeChat(db: Db, org: string, id: string) {
 export async function GET(req: Request) {
   const role = await requireRole("viewer", { resource: "retail_order" });
   if (!role.ok) return role.response;
+  const t = (text: string) => traduzir(text, role.user.idioma);
   const parsed = retailQuery.safeParse(Object.fromEntries(new URL(req.url).searchParams));
-  if (!parsed.success) return fail("invalid_input", "Revisa los filtros.", 400);
+  if (!parsed.success) return fail("invalid_input", t("Confira os filtros."), 400);
   const q = parsed.data;
   const db = await createClient();
   const org = role.org.orgId;
   if (q.conversation_id) {
     const chat = await canSeeChat(db, org, q.conversation_id);
-    if (chat.error) return error();
-    if (!chat.exists) return fail("not_found", "Conversación no disponible.", 404);
+    if (chat.error) return error(t);
+    if (!chat.exists) return fail("not_found", t("Conversa indisponível."), 404);
   }
   if (q.view === "catalog") {
-    if (!q.sku) return fail("invalid_input", "Indica el código exacto.", 400);
+    if (!q.sku) return fail("invalid_input", t("Informe o código exato."), 400);
     const { data, error: dbError } = await db.from("catalog_products")
       .select("codigo,nome,preco_cents").eq("organization_id", org).eq("codigo", q.sku)
       .eq("moeda", "CRC").eq("ativo", true).or("woo_disponivel.is.null,woo_disponivel.eq.true").gt("preco_cents", 0).maybeSingle();
-    if (dbError) return error();
-    if (!data) return fail("not_found", "No hay coincidencia activa con ese código.", 404);
+    if (dbError) return error(t);
+    if (!data) return fail("not_found", t("Não há produto ativo com esse código."), 404);
     return ok({ sku: data.codigo, name: data.nome, unit_cents: data.preco_cents });
   }
   if (q.view === "messages") {
-    if (!q.conversation_id) return fail("invalid_input", "Selecciona una conversación.", 400);
+    if (!q.conversation_id) return fail("invalid_input", t("Selecione uma conversa."), 400);
     const { data, error: dbError } = await db.from("messages").select("id,type,sent_at")
       .eq("organization_id", org).eq("conversation_id", q.conversation_id)
       .eq("direction", "inbound").is("metadata->>crm_hidden_at", null)
       .or("type.in.(text,location),and(type.in.(image,document),or(media_storage_path.not.is.null,media_url.not.is.null))")
       .order("sent_at", { ascending: false }).limit(75);
-    return dbError ? error() : ok({ messages: data ?? [] });
+    return dbError ? error(t) : ok({ messages: data ?? [] });
   }
   const to = q.to ?? (q.from || costaRicaToday());
   const from = q.from ?? to;
   const range = localRange(from, to);
-  if (!range) return fail("invalid_input", "Elige un rango válido de hasta 93 días.", 400);
+  if (!range) return fail("invalid_input", t("Escolha um intervalo válido de até 93 dias."), 400);
   if (q.view === "performance") {
     const { data, error: dbError } = await db.rpc("fn_retail_order_performance", {
       p_org: org, p_from: from, p_to: to,
     });
-    return dbError ? error() : ok(data);
+    return dbError ? error(t) : ok(data);
   }
   const base = q.date_basis === "collected"
     ? db.from("retail_orders").select(fields + ",retail_order_events!inner(id:request_id)", { count: "exact" })
@@ -80,34 +83,35 @@ export async function GET(req: Request) {
   const offset = (q.page - 1) * pageSize;
   const { data, count, error: dbError } = await query.order("created_at", { ascending: false })
     .order("id", { ascending: false }).range(offset, offset + pageSize - 1);
-  return dbError ? error() : ok({
+  return dbError ? error(t) : ok({
     orders: ((data as unknown as JoinedOrder[] | null) ?? []).map(renderOrder),
     page: q.page, total: count ?? 0,
   });
 }
 
 const reasons: Record<string, string> = {
-  invalid_product: "Revisa el código, la variante, el precio en colones y el stock.",
-  duplicate_product: "Une las unidades de un mismo código en una sola línea.",
-  invalid_receipt: "El comprobante debe ser una imagen o documento de esta conversación.",
-  invalid_delivery_message: "Selecciona un mensaje de entrega de esta conversación.",
-  invalid_shipping: "Revisa el costo del envío. El retiro no tiene envío.",
-  invalid_date: "Revisa la fecha y hora del cobro.",
-  stale_version: "El pedido cambió. Actualiza y vuelve a revisar antes de guardar.",
-  idempotency_conflict: "Esta acción ya se usó en otro pedido. Actualiza antes de intentar de nuevo.",
-  invalid_stage: "Ese paso no está disponible todavía. Revisa el estado y los datos del pedido.",
-  invalid_invoice: "Ese número de factura ya está vinculado a otro pedido.",
-  receipt_already_used: "Ese comprobante ya se vinculó a otro pedido.",
+  invalid_product: "Confira o código, a variação, o preço em colones e o estoque.",
+  duplicate_product: "Junte as unidades do mesmo código em uma só linha.",
+  invalid_receipt: "O comprovante deve ser uma imagem ou documento desta conversa.",
+  invalid_delivery_message: "Selecione uma mensagem de entrega desta conversa.",
+  invalid_shipping: "Confira o custo do frete. A retirada não tem frete.",
+  invalid_date: "Confira a data e a hora do recebimento.",
+  stale_version: "O pedido mudou. Atualize e confira antes de salvar.",
+  idempotency_conflict: "Esta ação já foi usada em outro pedido. Atualize antes de tentar novamente.",
+  invalid_stage: "Essa etapa ainda não está disponível. Confira o estado e os dados do pedido.",
+  invalid_invoice: "Esse número de nota fiscal já está ligado a outro pedido.",
+  receipt_already_used: "Esse comprovante já foi vinculado a outro pedido.",
 };
 
 export async function POST(req: Request) {
   const role = await requireRole("agent", { resource: "retail_order" });
   if (!role.ok) return role.response;
+  const t = (text: string) => traduzir(text, role.user.idioma);
   const support = await requireSupportWrite(role.org.orgId);
   if (support) return support;
   const input = await req.json().catch(() => null);
   const parsed = retailCommand.safeParse(input);
-  if (!parsed.success) return fail("invalid_input", "Revisa los datos del pedido.", 400);
+  if (!parsed.success) return fail("invalid_input", t("Confira os dados do pedido."), 400);
   const { action, request_id, ...p_payload } = parsed.data;
   const org = role.org.orgId;
   const db = await createClient();
@@ -119,13 +123,13 @@ export async function POST(req: Request) {
     const reason = dbError.code === "23505" ? (isReceipt ? "receipt_already_used" : "invalid_invoice") : dbError.message;
     const status = ({ "42501": 403, P0002: 404, PT409: 409, "23505": 409, "22023": 422 } as Record<string, number>)[dbError.code];
     return status
-      ? fail(reason in reasons ? reason : "invalid_order_action", reasons[reason] ??
-          (status === 404 ? "Pedido no disponible." : status === 403 ? "No tienes permiso para hacer ese cambio." : "Revisa los datos del pedido."), status)
-      : fail("upstream_unavailable", "No fue posible confirmar el cambio. Actualiza antes de volver a intentar.", 503);
+      ? fail(reason in reasons ? reason : "invalid_order_action", t(reasons[reason] ??
+          (status === 404 ? "Pedido indisponível." : status === 403 ? "Você não tem permissão para fazer essa mudança." : "Confira os dados do pedido.")), status)
+      : fail("upstream_unavailable", t("Não foi possível confirmar a mudança. Atualize antes de tentar novamente."), 503);
   }
   const { data, error: readError } = await db.from("retail_orders").select(fields)
     .eq("organization_id", org).eq("id", id).maybeSingle();
   return readError || !data
-    ? fail("upstream_unavailable", "No pudimos leer el estado actualizado. Actualiza el pedido antes de intentar de nuevo.", 503)
+    ? fail("upstream_unavailable", t("Não foi possível ler o estado atualizado. Atualize o pedido antes de tentar novamente."), 503)
     : ok(renderOrder(data as unknown as JoinedOrder), { status: action === "create" ? 201 : 200 });
 }
