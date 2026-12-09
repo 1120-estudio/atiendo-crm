@@ -1,3 +1,4 @@
+import { captureOrderDraft } from './order-draft';
 import { criarConsultaCatalogo, INSTRUCAO_CATALOGO } from './consulta-catalogo';
 import { CheckpointInvalidoError, fecharCheckpoint, registrarFechamentoInvalido, formatarDiagnosticoCheckpoint, orientacaoDeCorrecaoCheckpoint, type DiagnosticoCheckpoint } from './fechar-checkpoint';
 import { criarTravaDeRecuperacao, recuperarRespostaAusente } from './recuperar-resposta';
@@ -4700,6 +4701,32 @@ async function executarTurnoDoAgente(
         }
       },
     });
+
+    // Optional, internal-only draft. Not a payment/confirmation or a new
+    // tool the model may call. Use the live inbound ID and current boundary;
+    // guesses in the summary or tool history never become orders.
+    if (
+      !preview &&
+      job?.kind === 'inbound_turn' &&
+      agentConfig?.operationMode === 'automatic' &&
+      agentConfig.orderDraftsEnabled === true &&
+      input.inboundMessageId &&
+      !optedOutThisTurn &&
+      !transferiuNesteTurno &&
+      jailbreakLevel === 'none'
+    ) {
+      await captureOrderDraft(pool, runLog, {
+        enabled: true,
+        acceptedReply:
+          outcomes.some(outcome => outcome.kind === 'sent' || outcome.kind === 'already_sent') ||
+          roteiroRespostaEnviada,
+        tenantId,
+        contactId: leadId,
+        conversationId: input.conversationId,
+        inboundMessageId: input.inboundMessageId,
+        agentId: agentConfig.agentId,
+      });
+    }
 
     // F3-10: poda os tool results antigos da fita do run ANTES de reenviá-los no fechamento
     // (é onde a fita inteira é re-serializada num prompt) — o conteúdo durável já foi para

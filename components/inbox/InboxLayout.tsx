@@ -23,6 +23,8 @@ import { Composer, type ComposerHandle } from "./Composer";
 import { ConversationHeader } from "./ConversationHeader";
 import { RetentionNotice } from "./RetentionNotice";
 import { CRMSidePanel } from "./CRMSidePanel";
+import { ConversationOrders } from "@/components/pedidos/ConversationOrders";
+import { roleAtLeast } from "@/lib/auth/types";
 import type { Message as ConversationMensagem } from "@/lib/types/messaging";
 import { InboxKeyboardShortcuts } from "./InboxKeyboardShortcuts";
 
@@ -567,6 +569,15 @@ export function InboxLayout({ initialSelectedId = null, rascunho = null, workspa
               buscaAberta={buscaAberta}
               botaoBuscaRef={botaoBuscaRef}
             />
+            {orgId && !selectedConversation.is_group && roleAtLeast(activeOrg?.role, "viewer") && (
+              <ConversationOrders
+                key={selectedConversation.id}
+                conversationId={selectedConversation.id}
+                organizationId={orgId}
+                canWrite={!supportReadonly && roleAtLeast(activeOrg?.role, "agent")}
+                canReverse={!supportReadonly && roleAtLeast(activeOrg?.role, "manager")}
+              />
+            )}
             {buscaAberta && (
               <div className="flex items-center gap-2 border-b border-border px-4 py-1.5">
                 <MagnifyingGlass size={16} className="shrink-0 text-muted-foreground" aria-hidden />

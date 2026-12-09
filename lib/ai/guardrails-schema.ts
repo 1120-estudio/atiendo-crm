@@ -142,6 +142,7 @@ export const agentConfigSchema = z.object({
    * então não se liga por migration — se liga na tela do agente.
    */
   aceita_comandos_celular: z.boolean().default(false),
+  order_drafts_enabled: z.boolean().default(false),
 });
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 
@@ -155,6 +156,7 @@ export const AGENT_CONFIG_DEFAULTS: AgentConfig = {
   voice_speed: 0.85,
   voice_model: "gpt-realtime",
   aceita_comandos_celular: false,
+  order_drafts_enabled: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -179,6 +181,7 @@ export const agentConfigPatchSchema = agentConfigSchema
     voice_speed: cfg.voice_speed.removeDefault(),
     voice_model: cfg.voice_model.removeDefault(),
     aceita_comandos_celular: cfg.aceita_comandos_celular.removeDefault(),
+    order_drafts_enabled: cfg.order_drafts_enabled.removeDefault(),
   })
   .partial();
 

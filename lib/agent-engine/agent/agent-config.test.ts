@@ -59,6 +59,14 @@ describe('loadPublishedAgentConfig — campos de RAG', () => {
     });
   });
 
+  it('só arma rascunhos de pedidos com o opt-in booleano explícito', async () => {
+    for (const [value, enabled] of [[undefined, false], ['true', false], [true, true]] as const) {
+      const row = { ...baseRow, config: { ...baseRow.config, order_drafts_enabled: value } };
+      const config = await loadPublishedAgentConfig(poolWith(row), 'org1', 'cs1');
+      expect(config?.orderDraftsEnabled).toBe(enabled);
+    }
+  });
+
   it('preserva a configuração legada sem callback_enabled', async () => {
     const cfg = await loadPublishedAgentConfig(
       poolWith({ ...baseRow, followup: { enabled: true, flow_pointer_ids: ['flow-1'] } }),

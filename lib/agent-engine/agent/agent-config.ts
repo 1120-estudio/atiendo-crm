@@ -20,6 +20,8 @@ import { lerJanelaDeAtendimento, type JanelaDeAtendimento } from './janela-de-at
 export interface PublishedAgentConfig {
   operationMode?: 'automatic' | 'assisted';
   pausedAt?: string | null;
+  /** Opt-in: prepara apenas rascunhos de pedidos explícitos, nunca cobranças. */
+  orderDraftsEnabled?: boolean;
   operationRevision?: string;
   agentId: string;
   versionId: string;
@@ -158,7 +160,7 @@ const SELECT_AGENT_CONFIG_COLUMNS = `a.operation_mode,a.paused_at,a.operation_re
 /** Mapeamento Row (snake_case do banco) → PublishedAgentConfig, compartilhado
  * pelas duas variantes de loader (por channel_session e por agent id). */
 function mapAgentConfigRow(r: Row): PublishedAgentConfig {
-  const cfg = (r.config ?? {}) as { rag_top_k?: unknown; rag_similarity_threshold?: unknown };
+  const cfg = (r.config ?? {}) as { rag_top_k?: unknown; rag_similarity_threshold?: unknown; order_drafts_enabled?: unknown };
   const ragTopK =
     typeof cfg.rag_top_k === 'number' &&
     Number.isInteger(cfg.rag_top_k) &&
@@ -179,6 +181,7 @@ function mapAgentConfigRow(r: Row): PublishedAgentConfig {
   return {
     operationMode: r.operation_mode,
     pausedAt: r.paused_at,
+    orderDraftsEnabled: cfg.order_drafts_enabled === true,
     operationRevision: r.operation_revision,
     agentId: r.agent_id,
     versionId: r.version_id,
