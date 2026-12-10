@@ -1,4 +1,4 @@
-import { captureOrderDraft, ORDER_RECAP_INSTRUCTION } from './order-draft';
+import { markOrderForReview } from './order-review';
 import { criarConsultaCatalogo, INSTRUCAO_CATALOGO } from './consulta-catalogo';
 import { CheckpointInvalidoError, fecharCheckpoint, registrarFechamentoInvalido, formatarDiagnosticoCheckpoint, orientacaoDeCorrecaoCheckpoint, type DiagnosticoCheckpoint } from './fechar-checkpoint';
 import { criarTravaDeRecuperacao, recuperarRespostaAusente } from './recuperar-resposta';
@@ -2533,8 +2533,7 @@ async function executarTurnoDoAgente(
   // testada (o bloco da cadeia nomeia `crm_list_event_types`, e nomear
   // ferramenta ausente faz o modelo tentar chamá-la).
   if (agentConfig !== null) blocosResidentes.push(...blocosDeAgendaResidentes(agentConfig.toolIds));
-  if (!preview && job?.kind === 'inbound_turn' && agentConfig?.operationMode === 'automatic' &&
-      agentConfig.orderDraftsEnabled) blocosResidentes.push(ORDER_RECAP_INSTRUCTION);
+
   if (preview)
     blocosResidentes.push(
       'MODO DE PRUEBA: propón la respuesta con send_message. Las operaciones se proponen por separado; nunca afirmes que se ejecutó una propuesta. No se envían mensajes reales.',
@@ -2930,16 +2929,6 @@ async function executarTurnoDoAgente(
   let pacingCapVeto: { code: string; nextAllowedAt: Date } | null = null;
   let tentouEnviarNesteTurno = false;
   let transferiuNesteTurno = false;
-  let draftSafetyCleared = false;
-  async function captureCurrentOrder(acceptedReply: boolean): Promise<void> {
-    if (preview || job?.kind !== 'inbound_turn' || agentConfig?.operationMode !== 'automatic' ||
-        !agentConfig.orderDraftsEnabled || !input.inboundMessageId || !input.conversationId || !leadId || optedOutThisTurn ||
-        !draftSafetyCleared) return;
-    await captureOrderDraft(pool, runLog, {
-      enabled: true, acceptedReply, tenantId, contactId: leadId, conversationId: input.conversationId,
-      inboundMessageId: input.inboundMessageId, agentId: agentConfig.agentId,
-    });
-  }
 
   let recuperandoResposta = false;
   const admitirEnvioDeRecuperacao = criarTravaDeRecuperacao();
@@ -3935,12 +3924,6 @@ async function executarTurnoDoAgente(
           // checkpoint durável e `inboundsPendentes` é o que o cliente disse e
           // ainda não foi respondido — os dois já estão em memória, então o
           // briefing enriquecido não custa uma consulta a mais.
-          // A successful handoff assigns the chat and ends the service boundary.
-          // Save the already confirmed unpaid draft first, never by loosening those guards.
-          await captureCurrentOrder(
-            (precisaAvisarAntesDaPassagem && aviso.avisado) ||
-            outcomes.some(outcome => outcome.kind === 'sent' || outcome.kind === 'already_sent'),
-          );
           const res = await applyRequestHumanHandoff(
             pool,
             { tenantId, leadId, conversationId: input.conversationId },
@@ -4439,7 +4422,15 @@ async function executarTurnoDoAgente(
     // Observando, vale o nível da IA de sempre; decidindo, o maior dos dois; e
     // sem veredito da IA de sempre, `none` — nunca o Jev no lugar dela (R2).
     jailbreakLevel = nivelFinalDaManipulacao(jailbreakVerdict, manipulacaoDoJev);
-    draftSafetyCleared = jailbreakLevel === 'none';
+    // Internal triage should not depend on the success of a customer reply or a priced order.
+    if (jailbreakLevel === 'none' && !optedOutThisTurn && !preview && job?.kind === 'inbound_turn' &&
+        agentConfig?.operationMode === 'automatic' && agentConfig.orderDraftsEnabled &&
+        input.inboundMessageId && input.conversationId && leadId) {
+      await markOrderForReview(pool, runLog, {
+        tenantId, contactId: leadId, conversationId: input.conversationId,
+        inboundMessageId: input.inboundMessageId, agentId: agentConfig.agentId,
+      });
+    }
     if (jailbreakLevel !== 'none') {
       // trace do turno: só flag/level (não PII) — a mensagem e o reason nunca são logados.
       runLog.warn('jailbreak: sinal detectado na mensagem do lead', {
@@ -4723,12 +4714,7 @@ async function executarTurnoDoAgente(
       },
     });
 
-    if (!transferiuNesteTurno) {
-      await captureCurrentOrder(
-        outcomes.some(outcome => outcome.kind === 'sent' || outcome.kind === 'already_sent') ||
-        roteiroRespostaEnviada,
-      );
-    }
+
 
     // F3-10: poda os tool results antigos da fita do run ANTES de reenviá-los no fechamento
     // (é onde a fita inteira é re-serializada num prompt) — o conteúdo durável já foi para
