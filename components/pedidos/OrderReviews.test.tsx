@@ -4,6 +4,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrderReviews } from "./OrderReviews";
 
 const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock("@/hooks/i18n/useT", async () => {
+  const { traduzir } = await import("@/lib/i18n/dicionario");
+  return { useT: () => (text: string) => traduzir(text, "es") };
+});
 vi.mock("@/lib/api/client", () => ({ apiClient: { get, post } }));
 const item = { id: "review", conversation_id: "chat", created_at: "2026-12-10T17:00:00Z", verified_at: null, customer_name: "QA" };
 

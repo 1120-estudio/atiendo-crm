@@ -99,9 +99,11 @@ describe("Pedidos: etapas, cobro e dados de entrega", () => {
   });
 
   it("só carrega pedidos de um chat quando a pessoa abre o painel", async () => {
-    mock.get.mockResolvedValue({ data: { orders: [order], page: 1, total: 1 } });
+    mock.get.mockImplementation(async (url: string) => ({ data: url.startsWith("/api/v1/retail-order-reviews?")
+      ? { reviews: [], total: 0 } : { orders: [order], page: 1, total: 1 } }));
     withQueries(<ConversationOrders conversationId={CHAT} {...orderProps} />);
-    expect(mock.get).not.toHaveBeenCalled();
+    expect(mock.get).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/retail-order-reviews\?/), expect.anything());
+    expect(mock.get).not.toHaveBeenCalledWith(expect.stringMatching(/^\/api\/v1\/retail-orders\?/), expect.anything());
     fireEvent.click(screen.getByRole("button", { name: "Pedidos de esta conversación" }));
     expect(await screen.findByRole("dialog")).toBeVisible();
     expect(await screen.findByText("Cliente de prueba", { exact: false })).toBeVisible();
@@ -109,7 +111,8 @@ describe("Pedidos: etapas, cobro e dados de entrega", () => {
   });
 
   it("expõe Novo pedido na conversa apenas para quem pode cadastrar", async () => {
-    mock.get.mockResolvedValue({ data: { orders: [], page: 1, total: 0 } });
+    mock.get.mockImplementation(async (url: string) => ({ data: url.startsWith("/api/v1/retail-order-reviews?")
+      ? { reviews: [], total: 0 } : { orders: [], page: 1, total: 0 } }));
     const readOnly = withQueries(<ConversationOrders conversationId={CHAT} {...orderProps} canWrite={false} />);
     expect(screen.queryByRole("button", { name: "Nuevo pedido" })).not.toBeInTheDocument();
     readOnly.unmount();

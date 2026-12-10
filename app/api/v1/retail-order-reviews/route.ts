@@ -2,6 +2,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth/require-role";
 import { requireSupportWrite } from "@/lib/impersonate/support";
 import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
+import { traduzir } from "@/lib/i18n/dicionario";
 import { fail, ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,8 +19,9 @@ type ReviewRow = {
 export async function GET(req: Request) {
   const role = await requireRole("viewer", { resource: "retail_order" });
   if (!role.ok) return role.response;
+  const t = (text: string) => traduzir(text, role.user.idioma);
   const parsed = querySchema.safeParse(Object.fromEntries(new URL(req.url).searchParams));
-  if (!parsed.success) return fail("invalid_input", "Revisá los filtros.", 400);
+  if (!parsed.success) return fail("invalid_input", t("Confira os filtros."), 400);
   const { conversation_id: conversation, page } = parsed.data;
   const db = await createClient();
   let query = db.from("retail_order_reviews")
@@ -28,7 +30,7 @@ export async function GET(req: Request) {
   query = conversation ? query.eq("conversation_id", conversation) : query.is("verified_at", null);
   const { data, error, count } = await query.order("created_at", { ascending: false })
     .order("id", { ascending: false }).range((page - 1) * 25, page * 25 - 1);
-  if (error) return fail("upstream_unavailable", "No se pudieron cargar los posibles pedidos.", 503);
+  if (error) return fail("upstream_unavailable", t("Não foi possível carregar os possíveis pedidos."), 503);
   return ok({ total: count ?? 0, reviews: ((data ?? []) as unknown as ReviewRow[])
     .map(({ conversations, ...review }) => ({ ...review, customer_name: nomeDoContato(conversations?.contacts) })) });
 }
@@ -36,15 +38,16 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const role = await requireRole("agent", { resource: "retail_order" });
   if (!role.ok) return role.response;
+  const t = (text: string) => traduzir(text, role.user.idioma);
   const support = await requireSupportWrite(role.org.orgId);
   if (support) return support;
   const input = z.object({ review_id: z.string().uuid() }).safeParse(await req.json().catch(() => null));
-  if (!input.success) return fail("invalid_input", "No se encontró el pedido a verificar.", 400);
+  if (!input.success) return fail("invalid_input", t("Não foi encontrado o pedido a verificar."), 400);
   const db = await createClient();
   const { data, error } = await db.rpc("fn_verify_retail_order_review", {
     p_org: role.org.orgId, p_review: input.data.review_id,
   });
-  if (error) return fail("upstream_unavailable", "No se pudo guardar la verificación.", 503);
-  if (data !== true) return fail("not_found", "El posible pedido no está disponible.", 404);
+  if (error) return fail("upstream_unavailable", t("Não foi possível salvar a verificação."), 503);
+  if (data !== true) return fail("not_found", t("O possível pedido está indisponível."), 404);
   return ok({ verified: true });
 }

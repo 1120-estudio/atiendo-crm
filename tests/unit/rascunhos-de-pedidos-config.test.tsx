@@ -14,7 +14,7 @@ function renderSettings(initial: boolean, disabled?: boolean) {
       <RascunhosDePedidos agentId="test-agent" initial={initial} disabled={disabled} />
     </IdiomaProvider>,
   );
-  return screen.getByRole("switch", { name: "Activar borradores de pedidos en este agente" });
+  return screen.getByRole("switch", { name: "Detectar posibles pedidos" });
 }
 
 describe("opt-in de borradores de pedidos por agente", () => {

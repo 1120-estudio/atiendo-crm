@@ -26,7 +26,7 @@ export function ConversationOrders({ conversationId, organizationId, canWrite, c
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1">
       <Sheet open={open} onOpenChange={(next) => { setOpen(next); if (!next) setStartNew(false); }}>
         <SheetTrigger asChild>
-          <Button variant={hasPendingReview ? "outline" : "ghost"} size="sm"><Receipt aria-hidden />{hasPendingReview ? "Posible pedido" : t("Pedidos desta conversa")}</Button>
+          <Button variant={hasPendingReview ? "outline" : "ghost"} size="sm"><Receipt aria-hidden />{hasPendingReview ? t("Possível pedido") : t("Pedidos desta conversa")}</Button>
         </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-[min(33rem,100vw)] sm:max-w-none">
           <SheetHeader className="pr-6">

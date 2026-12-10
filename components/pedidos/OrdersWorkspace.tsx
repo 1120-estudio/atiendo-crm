@@ -74,7 +74,7 @@ export function OrdersWorkspace({ organizationId, today, canWrite, canReverse }:
       <p className="text-sm text-text-muted">{t("Acompanhe pedidos, verifique pagamentos e organize despachos.")}</p>
     </header>
     <nav aria-label={t("Área de pedidos")} className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
-      <NavLink active={reviews} href={ordersHref({ view: "reviews" })}>Por verificar</NavLink>
+      <NavLink active={reviews} href={ordersHref({ view: "reviews" })}>{t("A verificar")}</NavLink>
       <NavLink active={!performance && !reviews} href={ordersHref()}>{t("Fila de pedidos")}</NavLink>
       <NavLink active={performance} href={ordersHref({ view: "performance", from, to })}>{t("Desempenho")}</NavLink>
     </nav>
