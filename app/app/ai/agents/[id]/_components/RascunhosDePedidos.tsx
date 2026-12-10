@@ -39,7 +39,7 @@ export function RascunhosDePedidos({ agentId, initial, disabled }: Props) {
     <Card className="space-y-3 p-4">
       <h3 className="text-sm font-medium">{t("Rascunhos automáticos de pedidos")}</h3>
       <p className="text-xs text-muted-foreground" id={`${id}_hint`}>
-        {t("No atendimento automático, só prepara um rascunho se o cliente confirmar por texto o código do produto, a quantidade, a forma de pagamento e a entrega. A equipe revisa frete e pagamento. O agente não confirma nem registra cobranças.")}
+        {t("No atendimento automático, prepara um rascunho quando o cliente confirma por texto o pedido completo ou aceita o resumo enviado pelo agente. A equipe revisa o pedido, o frete e o pagamento. O agente não registra cobranças.")}
       </p>
       <div className="flex items-center gap-2">
         <Switch

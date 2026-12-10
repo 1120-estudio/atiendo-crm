@@ -77,3 +77,56 @@ describe.sequential("retail orders on deployed schema and RLS", () => {
     expect(countAs(GOV_AGENT_B, "select count(*) from public.retail_orders where id=" + e(order_id) + ";")).toBe(1);
   });
 });
+
+describe("prepaid draft confirmation followed by a fast attachment", () => {
+  it.each(["image", "document", "changed", "cancelled", "caption", "second", "reordered", "equal-time"] as const)(
+    "preserves buyer authority and unpaid/idempotent state: %s", (kind) => {
+      const contact = randomUUID();
+      const conversation = randomUUID();
+      const agent = randomUUID();
+      const version = randomUUID();
+      const source = randomUUID();
+      const attachment = randomUUID();
+      const equal = kind === "equal-time";
+      const outOfOrder = kind === "reordered";
+      const changed = kind === "changed" || kind === "cancelled" || outOfOrder;
+      const extra = kind === "second";
+      const accept = kind === "image" || kind === "document" || equal;
+      const rows = [
+        [source, "text", "Sí, confirmo", "2026-12-10T00:00:00Z", "2026-12-10T00:00:00Z"],
+        ...(changed ? [[randomUUID(), "text", kind === "cancelled" ? "Ya no lo quiero" : "Mejor solo una",
+          outOfOrder ? "2026-12-09T23:59:59Z" : "2026-12-10T00:00:01Z", "2026-12-10T00:00:01Z"]] : []),
+        [attachment, kind === "document" ? "document" : "image", kind === "caption" ? "Mejor solo una" : null,
+          equal ? "2026-12-10T00:00:00Z" : "2026-12-10T00:00:02Z", "2026-12-10T00:00:02Z"],
+        ...(extra ? [[randomUUID(), "image", null, "2026-12-10T00:00:03Z", "2026-12-10T00:00:03Z"]] : []),
+      ].map(([id, type, body, sent, created]) =>
+        [id,GOV_ORG,conversation,contact,GOV_SESSION,"inbound",type,body,sent,created]
+          .map((v) => v === null ? "null" : e(v)).join(","),
+      );
+      sql(`
+        insert into public.contacts(id,organization_id,display_name) values (${e(contact)},${e(GOV_ORG)},'QA');
+        insert into public.conversations(id,organization_id,contact_id,channel_session_id)
+          values (${e(conversation)},${e(GOV_ORG)},${e(contact)},${e(GOV_SESSION)});
+        insert into public.ai_agents(id,organization_id,name,system_prompt,operation_mode,config)
+          values (${e(agent)},${e(GOV_ORG)},${e('QA agent ' + kind)},'QA','automatic','{"order_drafts_enabled":true}');
+        insert into public.ai_agent_versions(id,organization_id,agent_id,version_number,system_prompt,
+          provider,model,channel_session_id,status,published_at)
+          values (${e(version)},${e(GOV_ORG)},${e(agent)},1,'QA','anthropic','test-model',${e(GOV_SESSION)},'published',now());
+        update public.ai_agents set published_version_id=${e(version)} where id=${e(agent)};
+        insert into public.messages(id,organization_id,conversation_id,contact_id,channel_session_id,direction,type,body,sent_at,created_at)
+          values (${rows.join("),(")});
+      `);
+      const create = (messageId: string) => lastLine(sql("set role service_role; select coalesce(public.fn_create_agent_order_draft(" +
+        [GOV_ORG,conversation,agent,messageId,"prepaid","shipping",JSON.stringify(draft.items)].map(e).join(",") + ")::text,'no draft');"));
+      expect(create(attachment)).toBe("no draft");
+      const id = create(source);
+      if (accept) {
+        expect(id).not.toBe("no draft");
+        expect(create(source)).toBe(id);
+        expect(state(id, "stage || ':' || payment_status")).toBe("draft:unpaid");
+        expect(lastLine(sql("select count(*) from public.retail_order_events where order_id=" + e(id) + " and cash_kind is not null;"))).toBe("0");
+      } else expect(id).toBe("no draft");
+      expect(lastLine(sql("select count(*) from public.retail_orders where conversation_id=" + e(conversation) + ";"))).toBe(accept ? "1" : "0");
+    },
+  );
+});

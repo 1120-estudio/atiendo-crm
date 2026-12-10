@@ -39798,6 +39798,8 @@ grant execute on function public.fn_retail_order_command(uuid,uuid,text,jsonb) t
 -- Called only by the trusted runtime after a supported explicit inbound text.
 -- Locks the conversation so concurrent jobs cannot both create a draft. The
 -- customer message is referenced by ID only, never copied to the order or log.
+-- Preserve buyer text as the source of truth when a prepaid receipt arrives
+-- just after confirmation. No payment, stock or outgoing effects are added.
 create or replace function public.fn_create_agent_order_draft(
   p_org uuid,p_conversation uuid,p_agent uuid,p_source_message uuid,
   p_method text,p_delivery text,p_items jsonb
@@ -39834,9 +39836,34 @@ begin
     select 1 from public.messages m where m.id=p_source_message and m.organization_id=p_org
       and m.conversation_id=p_conversation and m.contact_id=c.contact_id and m.type='text'
       and m.direction='inbound' and nullif(btrim(m.body),'') is not null and m.metadata->>'crm_hidden_at' is null
-      and m.id=(select newest.id from public.messages newest where newest.organization_id=p_org
+      and (
+        (p_method='cod' and m.id=(select newest.id from public.messages newest where newest.organization_id=p_org
                 and newest.conversation_id=p_conversation and newest.direction='inbound' and newest.metadata->>'crm_hidden_at' is null
                 order by newest.sent_at desc,newest.id desc limit 1))
+        or (p_method='prepaid' and exists (
+          -- Allow at most one recent uncaptioned attachment. A later text
+          -- (including a changed order), another contact, hidden anchor or
+          -- ambiguous ordering cannot authorize or override this source.
+          select 1 from (
+            select count(*) as n, bool_and(
+              newer.contact_id=m.contact_id and newer.type in ('image','document')
+              and nullif(btrim(newer.body),'') is null
+              and (newer.sent_at,newer.created_at)>(m.sent_at,m.created_at)
+              and newer.sent_at<=m.sent_at+interval '2 minutes'
+              and newer.created_at between m.created_at and m.created_at+interval '2 minutes'
+            ) as allowed
+            from (
+              select n.contact_id,n.type,n.body,n.sent_at,n.created_at
+              from public.messages n
+              where n.organization_id=p_org and n.conversation_id=p_conversation
+                and n.direction='inbound' and n.metadata->>'crm_hidden_at' is null and n.id<>m.id
+                and ((n.sent_at,n.created_at)>=(m.sent_at,m.created_at) or n.created_at>m.created_at)
+              limit 2
+            ) newer
+          ) suffix
+          where suffix.n=0 or (suffix.n=1 and suffix.allowed)
+        ))
+      ))
     or exists (select 1 from public.retail_orders where organization_id=p_org
                   and conversation_id=p_conversation and stage='draft')
   then return null; end if;

@@ -465,3 +465,5 @@ To re-apply on a fresh Supabase project, replay the migrations in version order 
 
 | `20261116180000` | `0452_woocommerce_catalogo` | Conexión WooCommerce por organización, catálogo completo y WebP; secretos restringidos al servidor. |
 | `20261209040000` | `0453_retail_orders` | Pedidos de varejo nativos, com caixa auditável, fila e desempenho. |
+
+| `20261210050000` | `0454_retail_order_fast_receipt` | Conserva a confirmação de um pedido pré-pago quando chega um anexo imediato sem legenda. |

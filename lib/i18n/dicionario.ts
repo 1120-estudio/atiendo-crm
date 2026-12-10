@@ -39,7 +39,7 @@ type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>
 export const DICIONARIO: Traducoes = {
   "Rascunhos automáticos de pedidos": { es: "Borradores automáticos de pedidos" },
   "Ativar rascunhos de pedidos neste agente": { es: "Activar borradores de pedidos en este agente" },
-  "No atendimento automático, só prepara um rascunho se o cliente confirmar por texto o código do produto, a quantidade, a forma de pagamento e a entrega. A equipe revisa frete e pagamento. O agente não confirma nem registra cobranças.": { es: "En atención automática, solo prepara un borrador si el cliente confirma por texto el código del producto, la cantidad, la forma de pago y la entrega. El equipo revisa el envío y el pago. El agente no confirma ni registra cobros." },
+  "No atendimento automático, prepara um rascunho quando o cliente confirma por texto o pedido completo ou aceita o resumo enviado pelo agente. A equipe revisa o pedido, o frete e o pagamento. O agente não registra cobranças.": { es: "En atención automática, prepara un borrador cuando el cliente confirma por escrito el pedido completo o acepta el resumen que le envió el agente. El equipo revisa el pedido, el envío y el pago. El agente no registra cobros." },
   "A foto precisa ser JPG, PNG ou WebP estático.": { es: "La foto debe ser JPG, PNG o WebP estático." },
   "Esta empresa ya tiene otra tienda vinculada. Debes revisar los productos antes de cambiarla.": { es: "Esta empresa ya tiene otra tienda vinculada. Debes revisar los productos antes de cambiarla." },
   "Estado inválido.": { es: "Estado inválido." },

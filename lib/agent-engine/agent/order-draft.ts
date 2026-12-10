@@ -67,6 +67,30 @@ export function parseOrderDraftIntent(body: string): OrderDraftIntent | null {
   return null;
 }
 
+// The customer can give details in separate messages. Only an explicit yes
+// immediately after a delivered order recap authorizes using those details.
+export const ORDER_RECAP_INSTRUCTION = `Si ya corresponde pedir la confirmación final de un pedido y verificaste el producto/variante en el catálogo, incorpora al resumen habitual estas cuatro líneas consecutivas al final del mismo mensaje de texto:
+Pedido: 2 x SF123
+Pago: contra entrega
+Entrega: con envío
+¿Confirmás el pedido?
+El código y cantidad son ejemplos: reemplázalos por los reales, y para varios productos usa “2 x CÓDIGO, 1 x OTRO-CÓDIGO”. Para prepago usa “pago anticipado”; para retiro “retiro en tienda”. Conserva los nombres de los productos, importes y datos de entrega en el resumen normal antes de esas líneas. No agregues otras preguntas a ese mensaje. Usa lo que el cliente dijo en todo el chat, sin pedirle que escriba un código o repita los datos. No uses este formato para cotizaciones, ni si no sabes el código exacto, la cantidad o la modalidad. El cliente puede responder “sí” o “confirmo”. Si ya dio una confirmación válida, no la vuelvas a pedir ni digas que se confirmó un pago, se guardó o se despachó algo solo por esa respuesta.`;
+
+const RECAP_YES = /^(?:s[ií](?:[, ]+(?:confirmo(?: el pedido)?|correcto|est[aá] bien))?|confirmo(?: el pedido)?|(?:todo )?correcto)$/i;
+
+export function parseConfirmedOrderRecap(body: string, previous: string | null): OrderDraftIntent | null {
+  if (!previous || body.length > 60 || !RECAP_YES.test(normalize(body))) return null;
+  const lines = previous.trim().split(/\r?\n/).slice(-4);
+  if (lines.length !== 4) return null;
+  const [items, payment, delivery, confirm] = lines.map(line => line.trim());
+  if (!confirm || !/^¿Confirm[aá]s el pedido\?$/i.test(confirm)) return null;
+  const itemList = /^Pedido:[ \t]+(.+)$/i.exec(items ?? '')?.[1];
+  const method = /^Pago:[ \t]+(.+)$/i.exec(payment ?? '')?.[1];
+  const fulfillment = /^Entrega:[ \t]+(.+)$/i.exec(delivery ?? '')?.[1];
+  if (!itemList || !method || !fulfillment) return null;
+  return parseOrderDraftIntent(`Confirmo el pedido de ${itemList}, ${method}, ${fulfillment}`);
+}
+
 interface RuntimeDraftInput {
   enabled: boolean;
   acceptedReply: boolean;
@@ -103,23 +127,59 @@ export async function captureOrderDraft(
   ) return false;
 
   try {
-    // Unlike loadInboundBodyForJob, refuse any derived text (media, OCR,
-    // transcription, document or image captions). Read the job's ID, not a
-    // message selected from the context / controlled by the model.
-    const { rows } = await db.query<{ body: string | null }>(
-      `select body from public.messages
-       where organization_id=$1 and conversation_id=$2 and id=$3
-         and contact_id=$4 and direction='inbound' and type='text'`,
+    // A receipt-only job may have superseded the confirmation in the event
+    // drain. The receipt is just an anchor: only the adjacent buyer text,
+    // after a delivered AI recap, can authorize a prepaid draft.
+    const { rows } = await db.query<{
+      source_id: string; body: string | null; previous_recap: string | null; from_attachment: boolean;
+    }>(
+      `with anchor as (
+         select id, body, type, sent_at, created_at from public.messages
+         where organization_id=$1 and conversation_id=$2 and id=$3
+           and contact_id=$4 and direction='inbound'
+           and metadata->>'crm_hidden_at' is null
+       ), source as (
+         select anchor.id,anchor.body,anchor.sent_at,anchor.created_at,false as from_attachment
+           from anchor where anchor.type='text'
+         union all
+         select earlier.id,earlier.body,earlier.sent_at,earlier.created_at,true
+           from anchor join lateral (
+             select id,body,sent_at,created_at,direction,type from public.messages
+             where organization_id=$1 and conversation_id=$2 and contact_id=$4
+               and metadata->>'crm_hidden_at' is null
+               and (sent_at,created_at,id)<(anchor.sent_at,anchor.created_at,anchor.id)
+             order by sent_at desc,created_at desc,id desc limit 1
+           ) earlier on true
+           where anchor.type in ('image','document') and nullif(btrim(anchor.body),'') is null
+             and earlier.direction='inbound' and earlier.type='text'
+             and earlier.sent_at>=anchor.sent_at-interval '2 minutes'
+             and earlier.created_at between anchor.created_at-interval '2 minutes' and anchor.created_at
+       )
+       select source.id as source_id,source.body,source.from_attachment,
+          case when prior.direction='outbound' and prior.sent_via='ai'
+          and (prior.sent_at,prior.created_at)<(source.sent_at,source.created_at)
+          and prior.type='text' and prior.status in ('sent','delivered','read')
+          then prior.body end as previous_recap
+       from source left join lateral (
+         select direction,sent_via,type,status,body,sent_at,created_at from public.messages
+         where organization_id=$1 and conversation_id=$2 and contact_id=$4
+           and (sent_at,created_at,id)<(source.sent_at,source.created_at,source.id)
+           and sent_at >= source.sent_at - interval '24 hours'
+           and metadata->>'crm_hidden_at' is null
+         order by sent_at desc, created_at desc, id desc limit 1
+       ) prior on true`,
       [input.tenantId, input.conversationId, input.inboundMessageId, input.contactId],
     );
-    const body = rows[0]?.body;
-    const draft = body ? parseOrderDraftIntent(body) : null;
-    if (!draft) return false;
+    const message = rows[0];
+    if (!message?.body) return false;
+    const confirmed = parseConfirmedOrderRecap(message.body, message.previous_recap);
+    const draft = message.from_attachment ? confirmed : parseOrderDraftIntent(message.body) ?? confirmed;
+    if (!draft || (message.from_attachment && draft.method !== 'prepaid')) return false;
     await guardServiceEffect();
     const result = await db.query<{ id: string | null }>(
       'select public.fn_create_agent_order_draft($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::jsonb) as id',
       [
-        input.tenantId, input.conversationId, input.agentId, input.inboundMessageId,
+        input.tenantId, input.conversationId, input.agentId, message.source_id,
         draft.method, draft.delivery, JSON.stringify(draft.items),
       ],
     );

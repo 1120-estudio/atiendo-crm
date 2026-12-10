@@ -57,7 +57,10 @@ test("cria pedido no chat e só conta contraentrega após registrar o dinheiro",
     await page.getByRole("button", { name: "Pedidos desta conversa" }).click();
     const sheet = page.getByRole("dialog", { name: "Pedidos desta conversa" });
     await expect(sheet.getByText("Não há pedidos nesta conversa.")).toBeVisible();
-    await sheet.getByRole("button", { name: "Novo pedido" }).click();
+    await page.keyboard.press("Escape");
+    await expect(sheet).not.toBeVisible();
+    await page.getByRole("button", { name: "Novo pedido", exact: true }).click();
+    await expect(sheet).toBeVisible();
     await sheet.getByLabel("Busque pelo nome ou código do produto").fill(sku);
     await sheet.getByRole("button", { name: "Buscar", exact: true }).click();
     await sheet.getByRole("button", { name: "Adicionar", exact: true }).click();
