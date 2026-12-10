@@ -27,7 +27,7 @@ export function OrderReviews({ organizationId, conversationId, canWrite = false 
   organizationId: string; conversationId?: string; canWrite?: boolean;
 }) {
   const t = useT();
-  const { idioma } = useIdioma();
+  const idioma = useIdioma();
   const [page,setPage] = useState(1);
   const client = useQueryClient();
   const query = useOrderReviews(organizationId, conversationId, page);
