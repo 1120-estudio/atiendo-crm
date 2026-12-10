@@ -91,7 +91,7 @@ describe('confirmation of the immediately preceding order recap', () => {
   });
 });
 
-function fixture(options: { rawInbound?: string | null; previousRecap?: string; stale?: boolean; dbDraft?: string | null; reject?: boolean } = {}) {
+function fixture(options: { rawInbound?: string | null; previousRecap?: string; fromAttachment?: boolean; stale?: boolean; dbDraft?: string | null; reject?: boolean } = {}) {
   let reads = 0;
   const query = vi.fn(async (sql: string, _params: unknown[]) => {
     if (sql.includes('from conversations c left join demandas')) {
@@ -99,7 +99,7 @@ function fixture(options: { rawInbound?: string | null; previousRecap?: string; 
       return { rows: [{ ...boundary, status: options.stale && reads > 1 ? 'closed' : 'open', demanda_fechada_em: null }] };
     }
     if (sql.includes('from public.messages')) {
-      return { rows: options.rawInbound === null ? [] : [{ body: options.rawInbound ?? purchase, previous_recap: options.previousRecap ?? null }] };
+      return { rows: options.rawInbound === null ? [] : [{ body: options.rawInbound ?? purchase, previous_recap: options.previousRecap ?? null, source_id: options.fromAttachment ? draftId : inbound, from_attachment: options.fromAttachment ?? false }] };
     }
     if (sql.includes('fn_create_agent_order_draft')) {
       if (options.reject) throw new Error('database exception with confidential internals');
@@ -114,11 +114,11 @@ function fixture(options: { rawInbound?: string | null; previousRecap?: string; 
 }
 
 describe('live worker order draft guard', () => {
-  it('calls only the text-scoped lookup and restricted draft RPC under the live service boundary', async () => {
+  it('calls only the text-authority lookup and restricted draft RPC under the live service boundary', async () => {
     const { db, log, query } = fixture();
     expect(await withServiceJob(db, job, () => captureOrderDraft(db, log, allowed))).toBe(true);
     const reading = query.mock.calls.find(([sql]) => sql.includes('from public.messages'));
-    expect(reading?.[0]).toMatch(/direction='inbound' and type='text'/);
+    expect(reading?.[0]).toContain("earlier.direction='inbound' and earlier.type='text'");
     expect(reading?.[0]).not.toMatch(/media|receipt/);
     expect(reading?.[1]).toEqual([org, conversation, inbound, contact]);
     expect(query.mock.calls.filter(([sql]) => sql.includes('fn_create_agent_order_draft'))).toEqual([
@@ -135,8 +135,27 @@ describe('live worker order draft guard', () => {
     const [readSql] = query.mock.calls.find(([sql]) => sql.includes('from public.messages')) ?? [];
     expect(readSql).toContain("prior.sent_via='ai'");
     expect(readSql).toContain("prior.status in ('sent','delivered','read')");
-    expect(readSql).toContain('prior.sent_at < source.sent_at');
+    expect(readSql).toContain('prior.sent_at,prior.created_at)<(source.sent_at,source.created_at)');
     expect(query.mock.calls.filter(([sql]) => sql.includes('fn_create_agent_order_draft'))).toHaveLength(1);
+  });
+
+  it('uses the earlier confirmed buyer text, never the attachment ID or caption', async () => {
+    const prepaid = recap.replace('contra entrega', 'pago anticipado');
+    const { db, log, query } = fixture({ rawInbound: 'Sí', previousRecap: prepaid, fromAttachment: true });
+    expect(await withServiceJob(db, job, () => captureOrderDraft(db, log, allowed))).toBe(true);
+    expect(query.mock.calls.filter(([sql]) => sql.includes('fn_create_agent_order_draft'))).toEqual([
+      [expect.any(String), [org, conversation, agent, draftId, 'prepaid', 'shipping', JSON.stringify(expected.items)]],
+    ]);
+  });
+
+  it.each([
+    { rawInbound: 'Sí', previousRecap: recap },
+    { rawInbound: 'Sí, pero solo una', previousRecap: recap.replace('contra entrega', 'pago anticipado') },
+    { rawInbound: purchase, previousRecap: undefined },
+  ])('rejects unrelated/changed text or non-prepaid recap on attachment turn: %o', async (fixtureInput) => {
+    const { db, log, query } = fixture({ ...fixtureInput, fromAttachment: true });
+    expect(await withServiceJob(db, job, () => captureOrderDraft(db, log, allowed))).toBe(false);
+    expect(query.mock.calls.some(([sql]) => sql.includes('fn_create_agent_order_draft'))).toBe(false);
   });
 
   it('writes nothing when disabled, unanswered, or invoked without its job/boundary', async () => {

@@ -16,3 +16,5 @@ Módulo de CRM para pedidos en CRC. No modifica las órdenes importadas, Leads, 
 - Un conflicto o error real no se presenta como lista vacía. Un importe dudoso detiene la gestión en **Requiere atención** sin generar cobro. La asesora vuelve a la fuente, corrige y reintenta.
 - El módulo solo enlaza al mensaje de evidencia; no cambia las configuraciones de visión de IA que ya existían. No se habilita un agente automáticamente.
 - Migración versionada 0453 y bloque en baseline. Validar con roles en un ambiente de pruebas antes de publicar.
+
+En prepago, si el cliente confirma el resumen con un «sí» y enseguida envía un único archivo o foto sin texto, el borrador conserva la confirmación escrita. El adjunto no confirma ni registra el pago. Si hay otro mensaje que cambia el pedido o no se puede distinguir la confirmación, lo revisa la asesora.

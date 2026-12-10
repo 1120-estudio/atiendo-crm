@@ -127,38 +127,59 @@ export async function captureOrderDraft(
   ) return false;
 
   try {
-    // Unlike loadInboundBodyForJob, refuse any derived text (media, OCR,
-    // transcription, document or image captions). Read the job's ID, not a
-    // message selected from the context / controlled by the model.
-    const { rows } = await db.query<{ body: string | null; previous_recap: string | null }>(
-      `with source as (
-         select id, body, sent_at from public.messages
+    // A receipt-only job may have superseded the confirmation in the event
+    // drain. The receipt is just an anchor: only the adjacent buyer text,
+    // after a delivered AI recap, can authorize a prepaid draft.
+    const { rows } = await db.query<{
+      source_id: string; body: string | null; previous_recap: string | null; from_attachment: boolean;
+    }>(
+      `with anchor as (
+         select id, body, type, sent_at, created_at from public.messages
          where organization_id=$1 and conversation_id=$2 and id=$3
-           and contact_id=$4 and direction='inbound' and type='text'
+           and contact_id=$4 and direction='inbound'
            and metadata->>'crm_hidden_at' is null
+       ), source as (
+         select anchor.id,anchor.body,anchor.sent_at,anchor.created_at,false as from_attachment
+           from anchor where anchor.type='text'
+         union all
+         select earlier.id,earlier.body,earlier.sent_at,earlier.created_at,true
+           from anchor join lateral (
+             select id,body,sent_at,created_at,direction,type from public.messages
+             where organization_id=$1 and conversation_id=$2 and contact_id=$4
+               and metadata->>'crm_hidden_at' is null
+               and (sent_at,created_at,id)<(anchor.sent_at,anchor.created_at,anchor.id)
+             order by sent_at desc,created_at desc,id desc limit 1
+           ) earlier on true
+           where anchor.type in ('image','document') and nullif(btrim(anchor.body),'') is null
+             and earlier.direction='inbound' and earlier.type='text'
+             and earlier.sent_at>=anchor.sent_at-interval '2 minutes'
+             and earlier.created_at between anchor.created_at-interval '2 minutes' and anchor.created_at
        )
-       select source.body, case when prior.direction='outbound' and prior.sent_via='ai'
-          and prior.sent_at < source.sent_at and prior.type='text' and prior.status in ('sent','delivered','read')
+       select source.id as source_id,source.body,source.from_attachment,
+          case when prior.direction='outbound' and prior.sent_via='ai'
+          and (prior.sent_at,prior.created_at)<(source.sent_at,source.created_at)
+          and prior.type='text' and prior.status in ('sent','delivered','read')
           then prior.body end as previous_recap
        from source left join lateral (
-         select direction,sent_via,type,status,body,sent_at from public.messages
+         select direction,sent_via,type,status,body,sent_at,created_at from public.messages
          where organization_id=$1 and conversation_id=$2 and contact_id=$4
-           and id<>source.id and sent_at <= source.sent_at and sent_at >= source.sent_at - interval '24 hours'
+           and (sent_at,created_at,id)<(source.sent_at,source.created_at,source.id)
+           and sent_at >= source.sent_at - interval '24 hours'
            and metadata->>'crm_hidden_at' is null
          order by sent_at desc, created_at desc, id desc limit 1
        ) prior on true`,
       [input.tenantId, input.conversationId, input.inboundMessageId, input.contactId],
     );
     const message = rows[0];
-    const draft = message?.body
-      ? parseOrderDraftIntent(message.body) ?? parseConfirmedOrderRecap(message.body, message.previous_recap)
-      : null;
-    if (!draft) return false;
+    if (!message?.body) return false;
+    const confirmed = parseConfirmedOrderRecap(message.body, message.previous_recap);
+    const draft = message.from_attachment ? confirmed : parseOrderDraftIntent(message.body) ?? confirmed;
+    if (!draft || (message.from_attachment && draft.method !== 'prepaid')) return false;
     await guardServiceEffect();
     const result = await db.query<{ id: string | null }>(
       'select public.fn_create_agent_order_draft($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::text,$6::text,$7::jsonb) as id',
       [
-        input.tenantId, input.conversationId, input.agentId, input.inboundMessageId,
+        input.tenantId, input.conversationId, input.agentId, message.source_id,
         draft.method, draft.delivery, JSON.stringify(draft.items),
       ],
     );
