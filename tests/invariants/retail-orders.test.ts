@@ -108,7 +108,7 @@ describe("prepaid draft confirmation followed by a fast attachment", () => {
         insert into public.conversations(id,organization_id,contact_id,channel_session_id)
           values (${e(conversation)},${e(GOV_ORG)},${e(contact)},${e(GOV_SESSION)});
         insert into public.ai_agents(id,organization_id,name,system_prompt,operation_mode,config)
-          values (${e(agent)},${e(GOV_ORG)},'QA agent','QA','automatic','{"order_drafts_enabled":true}');
+          values (${e(agent)},${e(GOV_ORG)},${e('QA agent ' + kind)},'QA','automatic','{"order_drafts_enabled":true}');
         insert into public.ai_agent_versions(id,organization_id,agent_id,version_number,system_prompt,
           provider,model,channel_session_id,status,published_at)
           values (${e(version)},${e(GOV_ORG)},${e(agent)},1,'QA','anthropic','test-model',${e(GOV_SESSION)},'published',now());
