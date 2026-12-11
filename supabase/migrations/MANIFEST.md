@@ -467,3 +467,5 @@ To re-apply on a fresh Supabase project, replay the migrations in version order 
 | `20261209040000` | `0453_retail_orders` | Pedidos de varejo nativos, com caixa auditável, fila e desempenho. |
 
 | `20261210050000` | `0454_retail_order_fast_receipt` | Conserva a confirmação de um pedido pré-pago quando chega um anexo imediato sem legenda. |
+
+| `20261210190000` | `0455_retail_order_review` | Bandeja de posibles pedidos y verificación humana, sin cobros. |

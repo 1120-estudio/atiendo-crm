@@ -37,6 +37,21 @@ import type { Idioma } from "./idiomas";
 type Traducoes = Record<string, Partial<Record<Exclude<Idioma, "pt-BR">, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  "Possíveis pedidos para revisão": { es: "Posibles pedidos para revisión" },
+  "A intenção de compra entra na fila de verificação mesmo com dados incompletos. Só a equipe verifica. Nenhuma cobrança é registrada.": { es: "Si el cliente muestra intención de hacer un pedido, lo pone en Por verificar aunque falten datos. Solo el asesor puede verificarlo. No registra cobros." },
+  "Detectar possíveis pedidos": { es: "Detectar posibles pedidos" },
+  "Possível pedido": { es: "Posible pedido" },
+  "Possíveis pedidos": { es: "Posibles pedidos" },
+  "A verificar": { es: "Por verificar" },
+  "Carregando possíveis pedidos…": { es: "Cargando posibles pedidos…" },
+  "Não foi possível carregar os possíveis pedidos.": { es: "No se pudieron cargar los posibles pedidos." },
+  "Não há possíveis pedidos para verificar.": { es: "No hay posibles pedidos por verificar." },
+  "Pedido verificado": { es: "Pedido verificado" },
+  "Marcar como verificado": { es: "Marcar como verificado" },
+  "A verificação não foi salva. Tente novamente.": { es: "No se guardó la verificación. Volvé a intentar." },
+  "Não foi encontrado o pedido a verificar.": { es: "No se encontró el pedido a verificar." },
+  "Não foi possível salvar a verificação.": { es: "No se pudo guardar la verificación." },
+  "O possível pedido está indisponível.": { es: "El posible pedido no está disponible." },
   "Rascunhos automáticos de pedidos": { es: "Borradores automáticos de pedidos" },
   "Ativar rascunhos de pedidos neste agente": { es: "Activar borradores de pedidos en este agente" },
   "No atendimento automático, prepara um rascunho quando o cliente confirma por texto o pedido completo ou aceita o resumo enviado pelo agente. A equipe revisa o pedido, o frete e o pagamento. O agente não registra cobranças.": { es: "En atención automática, prepara un borrador cuando el cliente confirma por escrito el pedido completo o acepta el resumen que le envió el agente. El equipo revisa el pedido, el envío y el pago. El agente no registra cobros." },

@@ -37,9 +37,9 @@ export function RascunhosDePedidos({ agentId, initial, disabled }: Props) {
 
   return (
     <Card className="space-y-3 p-4">
-      <h3 className="text-sm font-medium">{t("Rascunhos automáticos de pedidos")}</h3>
+      <h3 className="text-sm font-medium">{t("Possíveis pedidos para revisão")}</h3>
       <p className="text-xs text-muted-foreground" id={`${id}_hint`}>
-        {t("No atendimento automático, prepara um rascunho quando o cliente confirma por texto o pedido completo ou aceita o resumo enviado pelo agente. A equipe revisa o pedido, o frete e o pagamento. O agente não registra cobranças.")}
+        {t("A intenção de compra entra na fila de verificação mesmo com dados incompletos. Só a equipe verifica. Nenhuma cobrança é registrada.")}
       </p>
       <div className="flex items-center gap-2">
         <Switch
@@ -49,7 +49,7 @@ export function RascunhosDePedidos({ agentId, initial, disabled }: Props) {
           disabled={disabled || pending}
           onCheckedChange={(value) => void toggle(value)}
         />
-        <Label htmlFor={id}>{t("Ativar rascunhos de pedidos neste agente")}</Label>
+        <Label htmlFor={id}>{t("Detectar possíveis pedidos")}</Label>
       </div>
     </Card>
   );

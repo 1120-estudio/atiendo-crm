@@ -134,6 +134,11 @@ beforeAll(() => {
             values (v_org, v_conv, v_sess, v_contact, 'text', 'inbound', 'rls invariant probe');
         end if;
 
+        insert into public.retail_order_reviews (organization_id, conversation_id, source_message_id)
+          select v_org, v_conv, id from public.messages
+          where organization_id = v_org and conversation_id = v_conv and direction = 'inbound'
+          order by id limit 1 on conflict do nothing;
+
         -- Native orders and their cash/operation journal are private to each org.
         select id into v_retail_order from public.retail_orders
           where organization_id = v_org and conversation_id = v_conv;
@@ -533,6 +538,7 @@ beforeAll(() => {
  */
 export const TABLES = [
   "retail_orders",
+  "retail_order_reviews",
   "retail_order_events",
   "conversations",
   "messages",

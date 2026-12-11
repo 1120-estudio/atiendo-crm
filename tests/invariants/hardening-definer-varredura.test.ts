@@ -67,6 +67,13 @@ const ANON_PERMITIDO: readonly Excecao[] = [];
  */
 const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
   {
+    fn: "fn_verify_retail_order_review(uuid,uuid)",
+    razao:
+      "POST app/api/v1/retail-order-reviews/route.ts uses the authenticated advisor session. " +
+      "The RPC rechecks membership, agent write role, conversation visibility, MFA and support scope; " +
+      "the verifier is auth.uid(), never a request argument. Only the review marker is updated.",
+  },
+  {
     fn: "fn_retail_order_command(uuid,uuid,text,jsonb)",
     razao:
       "POST app/api/v1/retail-orders/route.ts uses the signed-in session client. " +

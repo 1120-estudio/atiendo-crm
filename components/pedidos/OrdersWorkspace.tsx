@@ -12,6 +12,7 @@ import { useT } from "@/hooks/i18n/useT";
 import { useIdioma } from "@/lib/i18n/IdiomaProvider";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { cn } from "@/lib/utils";
+import { OrderReviews } from "./OrderReviews";
 import { OrderCard } from "./OrderCard";
 import { moneyCRC, orderTabs, parseOrderTab, type OrderTab } from "./order-ui";
 import { type OrderList, useOrders } from "./use-orders";
@@ -60,6 +61,7 @@ export function OrdersWorkspace({ organizationId, today, canWrite, canReverse }:
   const t = useT();
   const params = useSearchParams();
   const performance = params.get("view") === "performance";
+  const reviews = params.get("view") === "reviews";
   const tab = parseOrderTab(params.get("tab"));
   const dateBasis = params.get("date_basis") === "collected" ? "collected" : params.get("date_basis") === "confirmed" ? "confirmed" : "created";
   const from = safeDay(params.get("from")) || (performance ? beginningOfMonth(today) : "");
@@ -72,15 +74,16 @@ export function OrdersWorkspace({ organizationId, today, canWrite, canReverse }:
       <p className="text-sm text-text-muted">{t("Acompanhe pedidos, verifique pagamentos e organize despachos.")}</p>
     </header>
     <nav aria-label={t("Área de pedidos")} className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
-      <NavLink active={!performance} href={ordersHref()}>{t("Fila de pedidos")}</NavLink>
+      <NavLink active={reviews} href={ordersHref({ view: "reviews" })}>{t("A verificar")}</NavLink>
+      <NavLink active={!performance && !reviews} href={ordersHref()}>{t("Fila de pedidos")}</NavLink>
       <NavLink active={performance} href={ordersHref({ view: "performance", from, to })}>{t("Desempenho")}</NavLink>
     </nav>
-    {!performance && <nav aria-label={t("Estado do pedido")} className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
+    {!performance && !reviews && <nav aria-label={t("Estado do pedido")} className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-muted p-1">
       {orderTabs.map((item) => <NavLink key={item} active={tab === item}
         href={ordersHref({ ...queueParams, tab: item })}>{t(tabLabels[item])}</NavLink>)}
     </nav>}
-    <DateFilters key={JSON.stringify([performance, from, to, dateBasis])} performance={performance} tab={tab} from={from} to={to} dateBasis={dateBasis} />
-    {performance
+    {!reviews && <DateFilters key={JSON.stringify([performance, from, to, dateBasis])} performance={performance} tab={tab} from={from} to={to} dateBasis={dateBasis} />}
+    {reviews ? <OrderReviews organizationId={organizationId} /> : performance
       ? <PerformanceSection organizationId={organizationId} from={from} to={to} />
       : <QueueSection organizationId={organizationId} tab={tab} from={from} to={to} dateBasis={dateBasis}
         page={page} canWrite={canWrite} canReverse={canReverse} />}

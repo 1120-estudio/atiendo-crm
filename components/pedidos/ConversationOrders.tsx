@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useT } from "@/hooks/i18n/useT";
 import { Receipt } from "@/lib/ui/icons";
+import { OrderReviews, useOrderReviews } from "./OrderReviews";
 import { OrderCard } from "./OrderCard";
 import { OrderCreate } from "./OrderCreate";
 import { type OrderList, useOrders } from "./use-orders";
@@ -18,12 +19,14 @@ export function ConversationOrders({ conversationId, organizationId, canWrite, c
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const reviews = useOrderReviews(organizationId, conversationId);
+  const hasPendingReview = reviews.data?.reviews.some(review => !review.verified_at);
   const [startNew, setStartNew] = useState(false);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1">
       <Sheet open={open} onOpenChange={(next) => { setOpen(next); if (!next) setStartNew(false); }}>
         <SheetTrigger asChild>
-          <Button variant="ghost" size="sm"><Receipt aria-hidden />{t("Pedidos desta conversa")}</Button>
+          <Button variant={hasPendingReview ? "outline" : "ghost"} size="sm"><Receipt aria-hidden />{hasPendingReview ? t("Possível pedido") : t("Pedidos desta conversa")}</Button>
         </SheetTrigger>
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-[min(33rem,100vw)] sm:max-w-none">
           <SheetHeader className="pr-6">
@@ -59,6 +62,7 @@ function ConversationOrderList({ conversationId, organizationId, canWrite, canRe
     conversation_id: conversationId, page: String(page),
   }));
   return <div className="mt-4 space-y-4">
+    <OrderReviews key={conversationId} organizationId={organizationId} conversationId={conversationId} canWrite={canWrite} />
     {canWrite && !create && !query.isError && !query.isPending && <Button onClick={() => setCreate(true)}>{t("Novo pedido")}</Button>}
     {canWrite && create && query.isSuccess && <OrderCreate organizationId={organizationId} conversationId={conversationId} onClose={() => { setCreate(false); setPage(1); }} />}
     {query.isPending ? <p role="status" className="text-sm text-text-muted">{t("Carregando pedidos…")}</p> :
