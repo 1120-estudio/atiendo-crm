@@ -178,6 +178,11 @@ import { instrucaoDeBolhas, sendInBubbles, splitForSend } from './split-message'
 import type { DisclosureMode } from '../guardrails/disclosure/template';
 import { decidePromise } from '../guardrails/promise/engine';
 import { loadPromiseTable } from '../guardrails/promise/table';
+import {
+  classifyWithApprovedInitialShipping,
+  hasApprovedInitialShipping,
+  withApprovedInitialShippingReply,
+} from '../guardrails/promise/approved-initial-shipping';
 import { classifyPromise } from '../guardrails/promise/semantic';
 import { expectativaDeAtendimento } from '@/lib/escalacao/disponibilidade';
 import {
@@ -2504,9 +2509,10 @@ async function executarTurnoDoAgente(
   // Ritual de abertura: playbook por ponteiro + checkpoint + contexto curado.
   // Com agente publicado, o system_prompt DELE é a camada tenant (platform de
   // compliance continua à frente, sempre).
+  const approvedInitialShipping = hasApprovedInitialShipping(agentConfig?.systemPrompt);
   const { playbook, skills, orgMemory } = await carregarContextoResidente(pool, tenantId, {
     conversationId: !preview && input.conversationId ? input.conversationId : null,
-    agentPrompt: agentConfig !== null ? agentConfig.systemPrompt : undefined,
+    agentPrompt: withApprovedInitialShippingReply(agentConfig?.systemPrompt),
   });
   // Skills situacionais (F3-09): índice (name+description) SEMPRE residente — vai junto do
   // system do playbook, no prefixo estável org-wide (disclosure progressivo; cacheável F2-17).
@@ -2887,15 +2893,17 @@ async function executarTurnoDoAgente(
     deps.knobs.promiseSemantic?.enabled === true,
   )
     ? (candidate: string) =>
-        classifyPromise(
-          pool,
-          deps.llmCfg,
-          { tenantId, leadId: leadId || null, jobId: job?.id },
-          {
-            candidate,
-            ...argsAux(deps.knobs.promiseSemantic?.model),
-          },
-          { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
+        classifyWithApprovedInitialShipping(candidate, approvedInitialShipping, (text) =>
+          classifyPromise(
+            pool,
+            deps.llmCfg,
+            { tenantId, leadId: leadId || null, jobId: job?.id },
+            {
+              candidate: text,
+              ...argsAux(deps.knobs.promiseSemantic?.model),
+            },
+            { ...(deps.registry !== undefined ? { registry: deps.registry } : {}), log: runLog },
+          ),
         )
     : undefined;
   let outOfTablePromiseAttempted = false;
