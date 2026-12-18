@@ -3589,7 +3589,7 @@ async function executarTurnoDoAgente(
               corposEnviados.push(finalBody);
               const sleep =
                 deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-              const jitter = () => 1200 + Math.floor(Math.random() * 800); // piso no throttle anti-ban (1.2s) — bolhas são mensagens físicas
+              const jitter = () => 1200 + Math.floor(Math.random() * 800);
               const enviar = (
                 corpo: string,
                 media?: FotoParaEnvio,
@@ -3607,9 +3607,6 @@ async function executarTurnoDoAgente(
                   ...(media ? { media } : {}),
                 });
               };
-              // A exceção só nasce de pedido explícito de fotos adicionais,
-              // em uma chamada do produto. Não amplia o teto de texto nem de
-              // mídia não solicitada; cada foto segue o mesmo jitter e ledger.
               return enviarComFotos(finalBody, fotosDoProduto, {
                 legendaNoPrimeiroAnexo: codigosDaSelecao !== undefined,
                 sleep,
