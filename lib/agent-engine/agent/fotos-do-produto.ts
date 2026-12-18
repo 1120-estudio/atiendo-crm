@@ -216,13 +216,18 @@ export async function enviarComFotos<T extends BubbleOutcome>(
     sleep: (ms: number) => Promise<void>;
     jitter: () => number;
     restantes?: () => number;
+    legendaNoPrimeiroAnexo?: boolean;
   },
 ): Promise<T> {
   const cabeMaisUma = () => (opts.restantes?.() ?? Number.POSITIVE_INFINITY) > 0;
-  let ultimo = await opts.enviarTexto(body);
+  // Para a seleção de designs a legenda acompanha a primeira foto, sem
+  // gastar um envio em texto separado. Os demais fluxos não mudam.
+  const [primeira, ...resto] = fotos;
+  const comLegenda = opts.legendaNoPrimeiroAnexo && primeira !== undefined && cabeMaisUma();
+  let ultimo = comLegenda ? await opts.enviarFoto(primeira, body) : await opts.enviarTexto(body);
   if (!OK_KINDS.has(ultimo.kind)) return ultimo;
 
-  for (const foto of fotos) {
+  for (const foto of comLegenda ? resto : fotos) {
     if (!cabeMaisUma()) return ultimo;
     await opts.sleep(opts.jitter());
     ultimo = await opts.enviarFoto(foto, '');

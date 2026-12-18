@@ -77,11 +77,20 @@ import { buildNativeMediaParts } from './media-parts';
 import {
   copiarFotoNoStorage,
   enviarComFotos,
+  LIMITE_DA_LEGENDA,
   prepararFotosDoProduto,
   resolverCodigoFotoNoPedido,
   type FotoParaEnvio,
 } from './fotos-do-produto';
 import { prometeFotoSemAnexo, solicitaGaleriaAdicional } from './pedido-de-foto';
+import {
+  afirmaFotoPresente,
+  MAX_PRODUTOS_COM_FOTO,
+  orientaFotosDeVariosProdutos,
+  permiteFotosDeVariosProdutos,
+  selecionaUmaFotoPorProduto,
+  validaSelecaoDeFotos,
+} from './fotos-de-varios-produtos';
 import { enqueueJob, rescheduleJob, type JobRow, type Queryable } from '../queue/queue';
 import {
   applyLeadStateUpdate,
@@ -2510,9 +2519,10 @@ async function executarTurnoDoAgente(
   // Com agente publicado, o system_prompt DELE é a camada tenant (platform de
   // compliance continua à frente, sempre).
   const approvedInitialShipping = hasApprovedInitialShipping(agentConfig?.systemPrompt);
+  const habilitaFotosDeVariosProdutos = permiteFotosDeVariosProdutos(agentConfig?.systemPrompt);
   const { playbook, skills, orgMemory } = await carregarContextoResidente(pool, tenantId, {
     conversationId: !preview && input.conversationId ? input.conversationId : null,
-    agentPrompt: withApprovedInitialShippingReply(agentConfig?.systemPrompt),
+    agentPrompt: orientaFotosDeVariosProdutos(withApprovedInitialShippingReply(agentConfig?.systemPrompt)),
   });
   // Skills situacionais (F3-09): índice (name+description) SEMPRE residente — vai junto do
   // system do playbook, no prefixo estável org-wide (disclosure progressivo; cacheável F2-17).
@@ -3274,7 +3284,19 @@ async function executarTurnoDoAgente(
     }),
     send_message: tool({
       ...AGENT_TOOL_DEFS.send_message,
-      execute: async ({ body, produto_codigo, reenviar_fotos }) => {
+      inputSchema: habilitaFotosDeVariosProdutos
+        ? AGENT_TOOL_DEFS.send_message.inputSchema.extend({
+            produtos_codigos: z.array(z.string().trim().min(1).max(100))
+              .min(2).max(MAX_PRODUTOS_COM_FOTO).optional().describe(
+                '2 ou 3 códigos distintos, confirmados no catálogo, para enviar uma foto por produto a pedido do cliente. Não combine com produto_codigo.',
+              ),
+          })
+        : AGENT_TOOL_DEFS.send_message.inputSchema,
+      execute: async (args) => {
+        const { body, produto_codigo, reenviar_fotos } = args;
+        const produtos_codigos = 'produtos_codigos' in args && Array.isArray(args.produtos_codigos)
+          ? args.produtos_codigos as string[]
+          : undefined;
         if (recuperandoResposta && !admitirEnvioDeRecuperacao()) {
           return { ok: false, error: { code: 'recovery_send_limit', message: 'A recuperação já tentou enviar. Encerre este turno sem outro envio.' } };
         }
@@ -3338,7 +3360,46 @@ async function executarTurnoDoAgente(
         const codigoParaFoto = produto_codigo?.trim() || (!preview
           ? await resolverCodigoFotoNoPedido(pool, tenantId, mensagemDoJob)
           : undefined);
-        if (codigoParaFoto && !preview) {
+        const codigosDaSelecao = produtos_codigos !== undefined && !produto_codigo
+          ? validaSelecaoDeFotos({
+              habilitada: habilitaFotosDeVariosProdutos,
+              pedido: mensagemDoJob,
+              codigos: produtos_codigos,
+              restantes: restamEnviosNormais(),
+            })
+          : undefined;
+        if (produtos_codigos !== undefined && !codigosDaSelecao) {
+          return { ok: false, error: {
+            code: 'selecao_fotos_indisponivel',
+            message: 'A seleção exige um pedido explícito, a opção habilitada e espaço no limite do turno. Não afirme que enviou as fotos.',
+          } };
+        }
+        if (codigosDaSelecao && body.length > 600) {
+          return { ok: false, error: {
+            code: 'legenda_selecao_longa',
+            message: 'Escreva uma legenda curta e neutra. Não confirme entregas antes do envio.',
+          } };
+        }
+        if (codigosDaSelecao && !preview) {
+          const selecao = await selecionaUmaFotoPorProduto(codigosDaSelecao, async codigo => {
+            const preparadas = await prepararFotosDoProduto(pool, copiarFotoNoStorage(runLog), {
+              tenantId,
+              conversationId: input.conversationId,
+              codigo,
+              jobId: liveJob().id,
+              pedidoCliente: mensagemDoJob,
+            });
+            return preparadas.ok ? preparadas.fotos : [];
+          }, fotosEnviadasNesteTurno);
+          if (selecao.pendentes.length > 0) {
+            return { ok: false, error: {
+              code: 'selecao_fotos_incompleta',
+              message: 'Nada foi enviado. Informe apenas o que realmente puder anexar, sem afirmar que enviou as fotos faltantes.',
+              codigos_pendentes: selecao.pendentes,
+            } };
+          }
+          fotosDoProduto = selecao.fotos;
+        } else if (codigoParaFoto && !preview) {
           const preparadas = await prepararFotosDoProduto(pool, copiarFotoNoStorage(runLog), {
             tenantId,
             conversationId: input.conversationId,
@@ -3374,10 +3435,11 @@ async function executarTurnoDoAgente(
             return true;
           });
         }
-        const enviarGaleria = !preview && fotosDoProduto.length > 0 && fotosGaleriaTentadas === 0
+        const enviarGaleria = !codigosDaSelecao && !preview && fotosDoProduto.length > 0 && fotosGaleriaTentadas === 0
           && solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas);
         let fotosEnviadasNestaChamada = 0;
-        if (!preview && prometeFotoSemAnexo(body, mensagemDoJob, fotosDoProduto.length)) {
+        if (!preview && (prometeFotoSemAnexo(body, mensagemDoJob, fotosDoProduto.length) ||
+            (habilitaFotosDeVariosProdutos && fotosDoProduto.length === 0 && afirmaFotoPresente(body)))) {
           runLog.warn('promessa de foto sem anexo recusada antes do envio', {
             produto_informado: Boolean(codigoParaFoto),
           });
@@ -3520,6 +3582,10 @@ async function executarTurnoDoAgente(
             // `finalBody` = corpo após a cadeia (o disclosureGate F4-05 pode prependar o
             // disclosure via inject); é ELE que vai ao canal, não o `body` capturado da tool.
             send: (finalBody: string) => {
+              if (codigosDaSelecao && (fotosDoProduto.length !== codigosDaSelecao.length ||
+                  restamEnviosNormais() < fotosDoProduto.length || finalBody.length > LIMITE_DA_LEGENDA)) {
+                return Promise.resolve<ChannelSendResult>({ kind: 'unavailable', reason: 'selecao_fotos_nao_enviada' });
+              }
               corposEnviados.push(finalBody);
               const sleep =
                 deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
@@ -3545,6 +3611,7 @@ async function executarTurnoDoAgente(
               // em uma chamada do produto. Não amplia o teto de texto nem de
               // mídia não solicitada; cada foto segue o mesmo jitter e ledger.
               return enviarComFotos(finalBody, fotosDoProduto, {
+                legendaNoPrimeiroAnexo: codigosDaSelecao !== undefined,
                 sleep,
                 jitter,
                 enviarTexto: (texto) =>
@@ -3695,7 +3762,7 @@ async function executarTurnoDoAgente(
                 ok: true,
                 status: 'enviada',
                 message_id: outcome.messageId,
-                ...(codigoParaFoto !== undefined ? { fotos_enviadas: fotosEnviadasNestaChamada } : {}),
+                ...(codigoParaFoto !== undefined || codigosDaSelecao !== undefined ? { fotos_enviadas: fotosEnviadasNestaChamada } : {}),
                 ...(fotosDoProduto.length > fotosEnviadasNestaChamada
                   ? { fotos_pendentes_por_limite: fotosDoProduto.length - fotosEnviadasNestaChamada,
                       orientacao_fotos: 'Só as fotos contabilizadas foram enviadas neste turno. Se restaram fotos, não afirme que mandou todas.' }
