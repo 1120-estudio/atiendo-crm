@@ -280,6 +280,30 @@ describe("enviarComFotos — texto e fotos têm envios independentes", () => {
       expect(c.enviados.map((e) => e.tipo)).toEqual(["texto", "foto", "foto"]);
     });
 
+    it("seleção explícita envia três fotos com teto 3, sem quarta mensagem de texto", async () => {
+      const c = canal();
+      await enviarComFotos("Diseños Olaé", [FOTO_1, FOTO_2, FOTO_3], {
+        ...comTeto(c, 3),
+        legendaNoPrimeiroAnexo: true,
+      });
+      expect(c.enviados).toEqual([
+        { tipo: "foto", corpo: "Diseños Olaé", foto: FOTO_1.storagePath },
+        { tipo: "foto", corpo: "", foto: FOTO_2.storagePath },
+        { tipo: "foto", corpo: "", foto: FOTO_3.storagePath },
+      ]);
+      expect(c.opts.sleep).toHaveBeenCalledTimes(2);
+    });
+
+    it("seleção explícita para após uma falha de mídia", async () => {
+      const c = canal(["sent", "failed"]);
+      const r = await enviarComFotos("Diseños Olaé", [FOTO_1, FOTO_2, FOTO_3], {
+        ...comTeto(c, 3),
+        legendaNoPrimeiroAnexo: true,
+      });
+      expect(c.enviados).toHaveLength(2);
+      expect(r.kind).toBe("failed");
+    });
+
     it("teto já gasto: só o texto sai, sem foto", async () => {
       const c = canal();
       await enviarComFotos("Caneca por R$ 49", [FOTO_1], { ...c.opts, restantes: () => 0 });
