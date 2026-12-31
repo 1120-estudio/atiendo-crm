@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   const requestId = randomUUID();
   if (!autorizaCron(req)) return fail("unauthorized", "Unauthorized", 401, { requestId });
   const { data, error } = await createAdminClient().from("woocommerce_connections").select("organization_id")
-    .eq("enabled", true).lte("next_run_at", new Date().toISOString()).order("next_run_at").limit(2);
+    .eq("enabled", true).eq("catalog_mode", "sync").lte("next_run_at", new Date().toISOString()).order("next_run_at").limit(2);
   if (error) return fail("internal_error", "No se pudo consultar la cola.", 500, { requestId });
   let processed = 0;
   for (const row of data ?? []) if (await sincronizarWoo(row.organization_id)) processed++;

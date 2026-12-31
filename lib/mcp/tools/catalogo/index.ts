@@ -17,6 +17,7 @@ import type { ModuloOpcional } from "@/lib/instalacao/modulos";
 import { TOOLS_AGENDAMENTO } from "./agendamento";
 import { TOOLS_ATENDIMENTO } from "./atendimento";
 import { TOOLS_COMERCIO } from "./comercio";
+import { TOOLS_ARQUIVOS } from "./arquivos";
 import { TOOLS_DADOS_EXTERNOS } from "./dados-externos";
 import { TOOLS_EVOLUCAO } from "./evolucao";
 import { TOOLS_ESCALACAO } from "./escalacao";
@@ -37,6 +38,7 @@ export const TOOL_CATALOG: ReadonlyArray<McpToolCatalogEntry> = [
   ...TOOLS_GOVERNANCA,
   ...TOOLS_EVOLUCAO,
   ...TOOLS_COMERCIO,
+  ...TOOLS_ARQUIVOS,
   ...TOOLS_DADOS_EXTERNOS,
   ...TOOLS_OPERACAO,
   ...TOOLS_RETENCAO,

@@ -82,7 +82,10 @@ import {
   resolverCodigoFotoNoPedido,
   type FotoParaEnvio,
 } from './fotos-do-produto';
-import { prometeFotoSemAnexo, solicitaGaleriaAdicional } from './pedido-de-foto';
+import { COMMERCIAL_ASSET_TOOL, afirmaArquivoSemAnexo } from '@/lib/arquivos-comerciais/contrato';
+import { arquivoContinuaAprovado, copiarArquivoParaConversa, prepararArquivoComercial, type ArquivoParaEnvio } from '@/lib/arquivos-comerciais/preparar-envio';
+import { prometeFotoSemAnexo, solicitaGaleriaAdicional, solicitaFoto } from './pedido-de-foto';
+import { afirmaVideoPresente, prepararMidiasWooLive, usaCatalogoWooLive } from './woo-media';
 import {
   afirmaFotoPresente,
   MAX_PRODUTOS_COM_FOTO,
@@ -238,7 +241,7 @@ export const AGENT_TOOL_DEFS = {
     description:
       'Envia UMA mensagem de WhatsApp ao lead desta conversa. É o ÚNICO jeito de falar com o lead; texto fora desta tool nunca é enviado. ' +
       'Para enviar a foto de um produto, inclua produto_codigo com o código confirmado no catálogo. ' +
-      'Só escrever que vai enviar a foto NÃO anexa imagem. Se o cliente pedir a foto novamente, informe o produto_codigo também.',
+      'Só escrever que vai enviar a foto NÃO anexa imagem. Se o cliente pedir a foto novamente, informe o produto_codigo também. No catálogo WooCommerce em vivo, se o produto tem vídeo confirmado, use enviar_video: true com o código para anexar o vídeo.',
     inputSchema: z.object({
       body: z.string().min(1).describe('corpo da mensagem, em pt-br, pronto para envio'),
       produto_codigo: z
@@ -251,6 +254,7 @@ export const AGENT_TOOL_DEFS = {
             'Não ofereça enviar depois a foto que está anexando agora. Para complementar preço ou características, ' +
             'responda ao que falta sem repetir a apresentação do produto.',
         ),
+      enviar_video: z.boolean().optional().describe("Anexa um vídeo MP4 do produto confirmado na consulta WooCommerce em vivo. Não combina com vários produtos. Use só se houver vídeo e for pertinente para o cliente."),
       reenviar_fotos: z.boolean().optional().describe(
         'Use true apenas quando o cliente pedir explicitamente as fotos novamente; por padrão fotos já enviadas não se repetem.',
       ),
@@ -3069,6 +3073,14 @@ async function executarTurnoDoAgente(
    */
   const mcpToolIdsDoTurno: string[] = [];
   const consultaCatalogo = criarConsultaCatalogo();
+  const arquivosEncontrados = new Set<string>();
+  const arquivosEnviadosNesteTurno = new Set<string>();
+  const arquivosEmFilaNesteTurno = new Set<string>();
+  const schemaDeEnvio = agentConfig?.toolIds.includes(COMMERCIAL_ASSET_TOOL)
+    ? AGENT_TOOL_DEFS.send_message.inputSchema.extend({
+        arquivo_id: z.uuid().optional().describe('ID de um arquivo comercial aprovado retornado por crm_search_commercial_assets neste turno. Não combine com fotos de produto. Use legenda curta e neutra; só confirme o envio se a ferramenta confirmar.'),
+      })
+    : AGENT_TOOL_DEFS.send_message.inputSchema;
 
   const rawTools: ToolSet = {
     get_lead_context: tool({
@@ -3285,15 +3297,16 @@ async function executarTurnoDoAgente(
     send_message: tool({
       ...AGENT_TOOL_DEFS.send_message,
       inputSchema: habilitaFotosDeVariosProdutos
-        ? AGENT_TOOL_DEFS.send_message.inputSchema.extend({
+        ? schemaDeEnvio.extend({
             produtos_codigos: z.array(z.string().trim().min(1).max(100))
               .min(2).max(MAX_PRODUTOS_COM_FOTO).optional().describe(
                 '2 ou 3 códigos distintos, confirmados no catálogo, para enviar uma foto por produto a pedido do cliente. Não combine com produto_codigo.',
               ),
           })
-        : AGENT_TOOL_DEFS.send_message.inputSchema,
+        : schemaDeEnvio,
       execute: async (args) => {
-        const { body, produto_codigo, reenviar_fotos } = args;
+        const { body, produto_codigo, reenviar_fotos, enviar_video } = args;
+        const arquivoId = 'arquivo_id' in args && typeof args.arquivo_id === 'string' ? args.arquivo_id : undefined;
         const produtos_codigos = 'produtos_codigos' in args && Array.isArray(args.produtos_codigos)
           ? args.produtos_codigos as string[]
           : undefined;
@@ -3357,9 +3370,45 @@ async function executarTurnoDoAgente(
         let fotosDoProduto: FotoParaEnvio[] = [];
         let fotosQueFaltaram = 0;
         let fotosJaEnviadas = 0;
-        const codigoParaFoto = produto_codigo?.trim() || (!preview
+        let arquivoParaEnvio: ArquivoParaEnvio | undefined;
+        if (arquivoId && !preview) {
+          if (!mcpToolIdsDoTurno.includes(COMMERCIAL_ASSET_TOOL) || !arquivosEncontrados.has(arquivoId) || (arquivosEnviadosNesteTurno.has(arquivoId) || arquivosEmFilaNesteTurno.has(arquivoId))) {
+            return { ok: false, error: { code: 'arquivo_nao_selecionado', message: 'Use um arquivo aprovado encontrado neste turno; não repita um arquivo já enviado.' } };
+          }
+          if (produto_codigo || produtos_codigos || enviar_video || body.length > LIMITE_DA_LEGENDA) {
+            return { ok: false, error: { code: 'arquivo_legenda_invalida', message: 'Envie um arquivo de cada vez, separado das fotos de produto, com legenda curta e neutra.' } };
+          }
+          try {
+            const preparado = await prepararArquivoComercial(pool, copiarArquivoParaConversa(runLog), {
+              tenantId, conversationId: input.conversationId, id: arquivoId, pedidoCliente: mensagemDoJob,
+            });
+            if (!preparado.ok) return { ok: false, error: { code: preparado.code, message: preparado.message } };
+            arquivoParaEnvio = preparado.media;
+          } catch {
+            return { ok: false, error: { code: 'arquivo_indisponivel', message: 'Não foi possível consultar o arquivo. Não afirme envio.' } };
+          }
+        }
+        if (!preview && !arquivoParaEnvio && mcpToolIdsDoTurno.includes(COMMERCIAL_ASSET_TOOL) &&
+            arquivosEnviadosNesteTurno.size === 0 && afirmaArquivoSemAnexo(body)) {
+          return { ok: false, error: { code: 'arquivo_sem_anexo', message: 'Consulte a biblioteca e anexe o arquivo correto via arquivo_id. Só afirme entrega quando houver confirmação.' } };
+        }
+        const precisaCatalogo = !arquivoId && Boolean(produto_codigo || produtos_codigos || enviar_video || solicitaFoto(mensagemDoJob) || afirmaVideoPresente(body));
+        const wooLive = !preview && precisaCatalogo && await usaCatalogoWooLive(pool, tenantId);
+        if (enviar_video && (!produto_codigo || produtos_codigos !== undefined || (!preview && !wooLive) || body.length > LIMITE_DA_LEGENDA)) {
+          return { ok: false, error: { code: 'video_woo_indisponivel', message: 'Consulte WooCommerce e informe um único código confirmado com vídeo. Não afirme que enviou o vídeo sem anexo.' } };
+        }
+        const codigoParaFoto = arquivoId ? undefined : produto_codigo?.trim() || (!preview && !wooLive
           ? await resolverCodigoFotoNoPedido(pool, tenantId, mensagemDoJob)
           : undefined);
+        const prepararProduto = (codigo: string) => wooLive
+          ? prepararMidiasWooLive(pool, {
+              tenantId, conversationId: input.conversationId, codigo, jobId: liveJob().id,
+              pedidoCliente: mensagemDoJob, kind: enviar_video ? 'video' : 'image',
+            })
+          : prepararFotosDoProduto(pool, copiarFotoNoStorage(runLog), {
+              tenantId, conversationId: input.conversationId, codigo, jobId: liveJob().id,
+              pedidoCliente: mensagemDoJob, reenviar: reenviar_fotos,
+            });
         const codigosDaSelecao = produtos_codigos !== undefined && !produto_codigo
           ? validaSelecaoDeFotos({
               habilitada: habilitaFotosDeVariosProdutos,
@@ -3382,13 +3431,7 @@ async function executarTurnoDoAgente(
         }
         if (codigosDaSelecao && !preview) {
           const selecao = await selecionaUmaFotoPorProduto(codigosDaSelecao, async codigo => {
-            const preparadas = await prepararFotosDoProduto(pool, copiarFotoNoStorage(runLog), {
-              tenantId,
-              conversationId: input.conversationId,
-              codigo,
-              jobId: liveJob().id,
-              pedidoCliente: mensagemDoJob,
-            });
+            const preparadas = await prepararProduto(codigo);
             return preparadas.ok ? preparadas.fotos : [];
           }, fotosEnviadasNesteTurno);
           if (selecao.pendentes.length > 0) {
@@ -3400,14 +3443,7 @@ async function executarTurnoDoAgente(
           }
           fotosDoProduto = selecao.fotos;
         } else if (codigoParaFoto && !preview) {
-          const preparadas = await prepararFotosDoProduto(pool, copiarFotoNoStorage(runLog), {
-            tenantId,
-            conversationId: input.conversationId,
-            codigo: codigoParaFoto,
-            reenviar: reenviar_fotos,
-            jobId: liveJob().id,
-            pedidoCliente: mensagemDoJob,
-          });
+          const preparadas = await prepararProduto(codigoParaFoto);
           if (!preparadas.ok) {
             return { ok: false, error: { code: preparadas.code, message: preparadas.message } };
           }
@@ -3427,7 +3463,7 @@ async function executarTurnoDoAgente(
         }
         // O histórico persistido não considera o próprio job (necessário no
         // replay). Dentro do run, não volte a anexar as mesmas fotos em outra tool.
-        if (solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas) || fotosGaleriaTentadas > 0) {
+        if (wooLive || solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas) || fotosGaleriaTentadas > 0) {
           const unicas = new Set(fotosEnviadasNesteTurno);
           fotosDoProduto = fotosDoProduto.filter(({ storagePath }) => {
             if (unicas.has(storagePath)) return false;
@@ -3435,10 +3471,20 @@ async function executarTurnoDoAgente(
             return true;
           });
         }
-        const enviarGaleria = !codigosDaSelecao && !preview && fotosDoProduto.length > 0 && fotosGaleriaTentadas === 0
+        const enviarGaleria = !enviar_video && !codigosDaSelecao && !preview && fotosDoProduto.length > 0 && fotosGaleriaTentadas === 0
           && solicitaGaleriaAdicional(mensagemDoJob, fotosJaEnviadas);
         let fotosEnviadasNestaChamada = 0;
-        if (!preview && (prometeFotoSemAnexo(body, mensagemDoJob, fotosDoProduto.length) ||
+        if (!preview && enviar_video && fotosDoProduto.length === 0) {
+          return { ok: false, error: { code: 'video_sem_anexo', message: fotosJaEnviadas
+            ? 'O vídeo já foi enviado neste atendimento. Não afirme um novo envio.'
+            : 'Nenhum vídeo ficou pronto ou disponível como anexo. Não diga que enviou o vídeo.' } };
+        }
+        if (!preview && wooLive && !enviar_video && !arquivoParaEnvio?.mime.startsWith('video/') &&
+            afirmaVideoPresente(body)) {
+          return { ok: false, error: { code: 'video_sem_anexo', message: 'Si hay video confirmado, adjunta el MP4 con enviar_video: true y el código exacto. Si no puedes enviarlo, no afirmes que lo adjuntaste.' } };
+        }
+        const prometeFoto = enviar_video ? prometeFotoSemAnexo(body, "", 0) : prometeFotoSemAnexo(body, mensagemDoJob, fotosDoProduto.length);
+        if (!preview && !arquivoParaEnvio?.mime.startsWith('image/') && (prometeFoto ||
             (habilitaFotosDeVariosProdutos && fotosDoProduto.length === 0 && afirmaFotoPresente(body)))) {
           runLog.warn('promessa de foto sem anexo recusada antes do envio', {
             produto_informado: Boolean(codigoParaFoto),
@@ -3586,13 +3632,16 @@ async function executarTurnoDoAgente(
                   restamEnviosNormais() < fotosDoProduto.length || finalBody.length > LIMITE_DA_LEGENDA)) {
                 return Promise.resolve<ChannelSendResult>({ kind: 'unavailable', reason: 'selecao_fotos_nao_enviada' });
               }
+              if (enviar_video && (restamEnviosNormais() < 1 || finalBody.length > LIMITE_DA_LEGENDA)) {
+                return Promise.resolve<ChannelSendResult>({ kind: 'unavailable', reason: 'video_nao_enviado' });
+              }
               corposEnviados.push(finalBody);
               const sleep =
                 deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
               const jitter = () => 1200 + Math.floor(Math.random() * 800);
               const enviar = (
                 corpo: string,
-                media?: FotoParaEnvio,
+                media?: FotoParaEnvio | ArquivoParaEnvio,
               ): Promise<ChannelSendResult> => {
                 seq += 1;
                 return liveChannel().send({
@@ -3607,8 +3656,17 @@ async function executarTurnoDoAgente(
                   ...(media ? { media } : {}),
                 });
               };
+              if (arquivoParaEnvio) {
+                if (finalBody.length > LIMITE_DA_LEGENDA) {
+                  return Promise.resolve<ChannelSendResult>({ kind: 'unavailable', reason: 'legenda_arquivo_longa' });
+                }
+                const arquivo = arquivoParaEnvio;
+                return arquivoContinuaAprovado(pool, tenantId, input.conversationId, arquivo).then(
+                  aprovado => aprovado ? enviar(finalBody, arquivo) : { kind: 'unavailable' as const, reason: 'arquivo_desativado' },
+                );
+              }
               return enviarComFotos(finalBody, fotosDoProduto, {
-                legendaNoPrimeiroAnexo: codigosDaSelecao !== undefined,
+                legendaNoPrimeiroAnexo: codigosDaSelecao !== undefined || enviar_video === true,
                 sleep,
                 jitter,
                 enviarTexto: (texto) =>
@@ -3630,6 +3688,13 @@ async function executarTurnoDoAgente(
                 enviarFoto: async (foto, legenda) => {
                   if (enviarGaleria) fotosGaleriaTentadas += 1;
                   const resultado = await enviar(legenda, foto);
+                  if (enviar_video && (resultado.kind === 'sent' || resultado.kind === 'already_sent')) {
+                    const { rows } = await pool.query<{ id: string }>(
+                      "select id from messages where organization_id=$1 and conversation_id=$2 and id=$3 and type='video' and media_storage_path=$4 and status in ('sent','delivered','read')",
+                      [tenantId, input.conversationId, resultado.messageId, foto.storagePath],
+                    );
+                    if (!rows[0]) return { kind: 'unavailable' as const, reason: 'video_envio_nao_confirmado' };
+                  }
                   if (resultado.kind === 'sent' || resultado.kind === 'already_sent' || resultado.kind === 'queued') {
                     fotosEnviadasNestaChamada += 1;
                     fotosEnviadasNesteTurno.add(foto.storagePath);
@@ -3755,26 +3820,39 @@ async function executarTurnoDoAgente(
           switch (outcome.kind) {
             case 'sent':
             case 'already_sent':
+              if (arquivoParaEnvio) {
+                // Um replay de outra mídia no mesmo seq não comprova este arquivo.
+                const { rows } = await pool.query<{ id: string }>(
+                  "select id from messages where organization_id=$1 and conversation_id=$2 and id=$3 and metadata->>'commercial_asset_id'=$4 and status in ('sent','delivered','read')",
+                  [tenantId, input.conversationId, outcome.messageId, arquivoParaEnvio.commercialAssetId],
+                );
+                if (!rows[0]) return { ok: false, error: { code: 'arquivo_envio_nao_confirmado', message: 'Não foi possível confirmar este anexo; não diga que enviou.' } };
+                arquivosEnviadosNesteTurno.add(arquivoParaEnvio.commercialAssetId);
+              }
               return {
                 ok: true,
                 status: 'enviada',
+                ...(arquivoParaEnvio ? { arquivo_enviado: true } : {}),
                 message_id: outcome.messageId,
-                ...(codigoParaFoto !== undefined || codigosDaSelecao !== undefined ? { fotos_enviadas: fotosEnviadasNestaChamada } : {}),
-                ...(fotosDoProduto.length > fotosEnviadasNestaChamada
+                ...(enviar_video ? { videos_enviados: fotosEnviadasNestaChamada } : codigoParaFoto !== undefined || codigosDaSelecao !== undefined ? { fotos_enviadas: fotosEnviadasNestaChamada } : {}),
+                ...(enviar_video && fotosDoProduto.length > fotosEnviadasNestaChamada ? { videos_pendentes: fotosDoProduto.length - fotosEnviadasNestaChamada, orientacao_video: "Só diga que enviou os vídeos confirmados." } : {}),
+                ...(!enviar_video && fotosDoProduto.length > fotosEnviadasNestaChamada
                   ? { fotos_pendentes_por_limite: fotosDoProduto.length - fotosEnviadasNestaChamada,
                       orientacao_fotos: 'Só as fotos contabilizadas foram enviadas neste turno. Se restaram fotos, não afirme que mandou todas.' }
                   : {}),
-                ...(fotosJaEnviadas > 0 ? { fotos_ja_enviadas: fotosJaEnviadas } : {}),
+                ...(fotosJaEnviadas > 0 ? (enviar_video ? { videos_ja_enviados: fotosJaEnviadas } : { fotos_ja_enviadas: fotosJaEnviadas }) : {}),
                 ...(fotosQueFaltaram > 0
                   ? {
-                      aviso: `${fotosQueFaltaram} foto(s) do produto não puderam ser enviadas; o texto foi. Não diga ao cliente que mandou essas fotos.`,
+                      aviso: `${fotosQueFaltaram} ${enviar_video ? "vídeo(s)" : "foto(s)"} do produto não puderam ser anexados; o texto foi. Não diga ao cliente que mandou esses arquivos.`,
                     }
                   : {}),
               };
             case 'queued':
+              if (arquivoParaEnvio) arquivosEmFilaNesteTurno.add(arquivoParaEnvio.commercialAssetId);
               return {
                 ok: true,
                 status: 'aceita_aguardando_canal',
+                ...(arquivoParaEnvio ? { arquivo_enviado: false } : {}),
                 message:
                   'o canal aceitou a mensagem e vai enviá-la quando a sessão voltar — não reenvie.',
               };
@@ -4277,6 +4355,19 @@ async function executarTurnoDoAgente(
                 execute: (async (...args: Parameters<typeof original>) => {
                   const resultado = await original(...args);
                   consultaCatalogo.registrar(resultado);
+                  return resultado;
+                }) as typeof mcpTool.execute,
+              };
+            } else if (name === COMMERCIAL_ASSET_TOOL && typeof mcpTool.execute === 'function') {
+              const original = mcpTool.execute.bind(mcpTool);
+              rawTools[name] = {
+                ...mcpTool,
+                execute: (async (...args: Parameters<typeof original>) => {
+                  const resultado = await original(...args);
+                  const dados = resultado as { arquivos?: Array<{ id?: unknown }> } | null;
+                  if (Array.isArray(dados?.arquivos)) {
+                    for (const a of dados.arquivos) if (typeof a.id === 'string') arquivosEncontrados.add(a.id);
+                  }
                   return resultado;
                 }) as typeof mcpTool.execute,
               };

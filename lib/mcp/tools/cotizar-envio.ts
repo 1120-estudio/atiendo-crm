@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { McpToolDefinition } from "../types";
 import { cotizar, leerTarifas } from "@/lib/envios/cotizador";
 import { distritoDelEnlace } from "@/lib/envios/ubicacion";
+import { abrirWooLive, conexaoWooLive, obterWooLivePorReferencia } from "@/lib/woocommerce/live";
 
 const nombre = z.string().trim().min(1).max(100);
 const entrada = {
@@ -90,7 +91,18 @@ export const crmCotizarEnvio: McpToolDefinition<typeof entrada> = {
       }
       guardarTarifas(clave, zonas);
     }
-    const productos = await db
+    let productsLive;
+    try {
+      const connection = await conexaoWooLive(db, org);
+      if (connection) {
+        const { get, currency } = await abrirWooLive(db, org, connection);
+        const codes = [...new Set(input.productos.map(p => p.codigo))];
+        const found = await Promise.all(codes.map(async code => { const p = await obterWooLivePorReferencia(get, currency, code); return p ? { ...p, codigo: code } : null; }));
+        productsLive = found.filter(p => p !== null);
+        if (productsLive.length !== codes.length) return { estado: "revision_interna", motivo: "verificar_producto_precio_o_stock" };
+      }
+    } catch { return { estado: "revision_interna", motivo: "catalogo_woocommerce_indisponible" }; }
+    const productos = productsLive ? { data: productsLive, error: null } : await db
       .from("catalog_products")
       .select("codigo,nome,descricao,preco_cents,moeda,controla_estoque,quantidade,woo_disponivel")
       .eq("organization_id", org)

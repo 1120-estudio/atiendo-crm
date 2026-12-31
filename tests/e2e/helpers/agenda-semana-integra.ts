@@ -383,11 +383,21 @@ async function diasCheios(page: Page): Promise<string[]> {
   // mês em tela. Sem este passo as specs reprovariam nos dias 30/31 — a mesma
   // classe de vermelho-por-calendário que este módulo existe para fechar.
   await page.getByTestId("mes-seguinte").click();
-  await expect(
-    page.locator('[data-testid^="dia-"][data-disponivel="true"]').first(),
-    "nem o mês seguinte oferece dia — a consulta deveria ter pedido o mês visível",
-  ).toBeVisible({ timeout: 20_000 });
-  return varrer();
+  // O clique muda o mês antes de a consulta de disponibilidade repintar.
+  // Um dia disponível do mês anterior pode ainda satisfazer toBeVisible;
+  // espere pelo critério real (um dia futuro) como em escolherDiaDesenhado.
+  // A asserção de suficiência e todas as medidas da spec continuam intactas.
+  let futuros: string[] = [];
+  await expect
+    .poll(async () => {
+      futuros = await varrer();
+      return futuros.length;
+    }, {
+      timeout: 20_000,
+      message: "nem o mês seguinte oferece dia FUTURO — a consulta deveria ter pedido o mês visível",
+    })
+    .toBeGreaterThan(0);
+  return futuros;
 }
 
 function exigirDia(cheios: readonly string[], qual: string): string {

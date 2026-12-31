@@ -88,6 +88,7 @@ function fakeDb(total: number, tetoDoServidor = 1000, contaOculta = false) {
     return q;
   };
   for (const m of ["select", "eq", "order", "range", "limit", "is"]) q[m] = registra(m);
+  q.maybeSingle = () => Promise.resolve({ data: null, error: null });
   (q as { then: unknown }).then = (ok: (v: unknown) => unknown) => {
     const fim = Math.min(ate + 1, de + tetoDoServidor, limite ?? Infinity, total);
     return Promise.resolve(

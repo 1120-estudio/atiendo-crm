@@ -181,8 +181,17 @@ describe("hubSections", () => {
       "/app/pedidos",
       "/app/comandas",
       "/app/products",
+      "/app/commercial-assets",
       "/app/settings/tenant/pipelines",
     ]);
+  });
+
+  it("Arquivos comerciais ficam em Preparar a venda e exigem manager+", () => {
+    const arquivos = dest("/app/commercial-assets");
+    expect(arquivos.group).toBe("crm");
+    expect(arquivos.section).toBe("Preparar a venda");
+    expect(canSee(arquivos, MANAGER.platform, MANAGER.role)).toBe(true);
+    expect(canSee(arquivos, AGENT.platform, AGENT.role)).toBe(false);
   });
 
   it("agrupa a IA nas três etapas da jornada, na ordem", () => {

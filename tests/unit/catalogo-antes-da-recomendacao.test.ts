@@ -69,3 +69,15 @@ describe('catálogo antes da recomendação', () => {
     expect(tokenizar('Y herramientas').palavras).toEqual(['herramientas']);
   });
 });
+
+describe("live catalog unavailable", () => {
+  it("cannot quote earlier price or assert missing stock after failed lookup", () => {
+    const c = criarConsultaCatalogo(); c.estado.disponivel = true;
+    c.registrar({ fonte: "woocommerce_live", produtos: [], motivo: "woocommerce_indisponivel" });
+    expect(avaliarConsultaCatalogo("Cuesta ₡25.000", c.estado)).toMatchObject({ pass: false, code: "catalogo_woo_sem_confirmacao" });
+    expect(avaliarConsultaCatalogo("No tenemos ese artículo", c.estado)).toMatchObject({ pass: false });
+    expect(avaliarConsultaCatalogo("No pude confirmar el precio ni el stock; voy a consultar con el equipo", c.estado)).toEqual({ pass: true });
+    c.registrar({ fonte: "woocommerce_live", produtos: [{ nome: "Producto" }] });
+    expect(avaliarConsultaCatalogo("Cuesta ₡25.000", c.estado)).toEqual({ pass: true });
+  });
+});

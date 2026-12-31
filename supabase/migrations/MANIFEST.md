@@ -469,3 +469,7 @@ To re-apply on a fresh Supabase project, replay the migrations in version order 
 | `20261210050000` | `0454_retail_order_fast_receipt` | Conserva a confirmação de um pedido pré-pago quando chega um anexo imediato sem legenda. |
 
 | `20261210190000` | `0455_retail_order_review` | Bandeja de posibles pedidos y verificación humana, sin cobros. |
+
+| `20261231080000` | `0456_woocommerce_catalogo_live` | Catálogo WooCommerce en vivo por empresa; mantiene sincronización anterior, sin borrar productos ni fotos. |
+| `20261231080100` | `0457_commercial_assets` | Biblioteca privada de arquivos comerciais por organização, aprovação explícita, somente service role. |
+| `20261231080200` | `0458_retail_orders_live_quotes` | Cotización puntual de WooCommerce vinculada a empresa, asesor y solicitud; valida Pedidos sin copiar catálogo. |

@@ -27,6 +27,7 @@ function ctxCom(produtos: Array<Record<string, unknown>>): McpContext {
     select: () => query,
     eq: () => query,
     order: () => query,
+    maybeSingle: async () => ({ data: null, error: null }),
     range: async () => ({ data: produtos, error: null, count: produtos.length }),
   };
   return {

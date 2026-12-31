@@ -14,6 +14,7 @@ import { z } from "zod";
 import type { McpToolDefinition } from "../types";
 import { buscarComRelaxamento } from "@/lib/catalogo/busca";
 import { formatPrecoDoCatalogo } from "@/lib/catalogo/preco";
+import { abrirWooLive, conexaoWooLive, erroWooLive, procurarWooLive } from "@/lib/woocommerce/live";
 
 // ---------------------------------------------------------------------------
 // pedidos de um cliente
@@ -171,7 +172,7 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
     "tem — diga que vai confirmar com a equipe. Em qualquer caso, não invente preço e nunca " +
     "invente um valor que você lembra. " +
     "Produto com `fotos` tem foto cadastrada: ao apresentá-lo, passe o `codigo` dele em " +
-    "`produto_codigo` no send_message, e a foto vai junto com o texto.",
+    "`produto_codigo` no send_message, e a foto vai junto com o texto. Em fonte WooCommerce live use o codigo retornado, não o SKU do fabricante. Se houver videos e o cliente pedir, use enviar_video: true e o código.",
   inputSchema: produtosInputShape,
   category: "read",
   requiresRole: "agent",
@@ -182,6 +183,15 @@ export const crmSearchProducts: McpToolDefinition<typeof produtosInputShape> = {
   // como sucesso — agenda vazia numa janela é resposta, não falha.
   motivoDoVazio: motivoDoVazioDaBusca,
   handler: async (input, ctx) => {
+    // Live mode never falls back to imported prices or photos, including when
+    // the connection is paused, its key has expired, or Woo is unavailable.
+    try {
+      const connection = await conexaoWooLive(ctx.supabase, ctx.organizationId);
+      if (connection) {
+        const { get, currency } = await abrirWooLive(ctx.supabase, ctx.organizationId, connection);
+        return procurarWooLive(get, currency, input).catch(erroWooLive);
+      }
+    } catch { return erroWooLive(); }
     // Traz os ativos da org e pontua em memória. A busca por token (palavra
     // difusa, número exato) não é exprimível num `ilike` — e é ela que impede o
     // 128GB de aparecer para quem pediu 256GB. O corte por org acontece no

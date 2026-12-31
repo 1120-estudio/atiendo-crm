@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { catalogModeSchema } from "./catalog-mode";
 
 export const conexaoSchema = z.object({
   url: z.string().url().max(2000).refine(v => {
@@ -8,6 +9,7 @@ export const conexaoSchema = z.object({
   consumer_key: z.string().regex(/^ck_[a-f0-9]{40}$/),
   consumer_secret: z.string().regex(/^cs_[a-f0-9]{40}$/),
   preservar_conteudo: z.boolean().default(true),
+  catalog_mode: catalogModeSchema.optional(),
 });
 export const produtoWooSchema = z.object({
   id: z.number().int().positive(), name: z.string().default(""), sku: z.string().default(""),
