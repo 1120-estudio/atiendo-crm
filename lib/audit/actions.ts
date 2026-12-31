@@ -916,6 +916,10 @@ export const AUDIT_ACTIONS = [
   // o dado que importa quando alguém pergunta "por que este cliente voltou a
   // receber?".
   "contact.unblocked",
+  "commercial_asset.created",
+  "commercial_asset.updated",
+  "commercial_asset.deleted",
+  "commercial_asset.sent",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

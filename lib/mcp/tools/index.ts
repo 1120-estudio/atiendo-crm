@@ -51,6 +51,7 @@ import {
   crmSaveOrgMemory,
 } from "./evolucao";
 import { crmListContactOrders, crmSearchProducts } from "./comercio";
+import { crmSearchCommercialAssets } from "./commercial-assets";
 import { crmCotizarEnvio } from "./cotizar-envio";
 import { crmDescribeExternalData, crmQueryExternalData } from "./dados-externos";
 import { crmListPrivacyRequests } from "./privacidade";
@@ -120,6 +121,7 @@ export const allTools: ReadonlyArray<McpToolDefinition> = [
   crmSaveOrgMemory,
   crmListContactOrders,
   crmSearchProducts,
+  crmSearchCommercialAssets,
   crmCotizarEnvio,
   crmDescribeExternalData,
   crmQueryExternalData,

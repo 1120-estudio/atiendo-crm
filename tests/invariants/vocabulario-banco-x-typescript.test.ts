@@ -49,6 +49,12 @@ const PARES: Array<{
   simbolo: string;
 }> = [
   {
+    tabela: "woocommerce_connections",
+    coluna: "catalog_mode",
+    arquivo: "lib/woocommerce/catalog-mode.ts",
+    simbolo: "CATALOG_MODES",
+  },
+  {
     tabela: "ad_platform_connections",
     coluna: "google_api",
     arquivo: "lib/plataformas-de-anuncio/types.ts",

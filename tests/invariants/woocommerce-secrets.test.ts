@@ -44,3 +44,17 @@ it("denies direct credential reads for JWTs from either organization", () => {
     `))).toBe("blocked");
   }
 });
+
+it("preserves existing sync tenants and never claims import work for a live tenant", () => {
+  const a = "f0700456-0000-4000-8000-000000000001";
+  const b = "f0700456-0000-4000-8000-000000000002";
+  sql(`insert into public.organizations (id,slug,legal_name,display_name) values
+    ('${a}','woo-live-a','Test A','Test A'),('${b}','woo-live-b','Test B','Test B') on conflict (id) do nothing;
+    insert into public.woocommerce_connections(organization_id,url,credentials_enc,webhook_enc) values
+    ('${a}','https://a.example','test-only','test-only'),('${b}','https://b.example','test-only','test-only')
+    on conflict (organization_id) do nothing;
+    update public.woocommerce_connections set catalog_mode='live' where organization_id='${b}';`);
+  expect(lastLine(sql(`select catalog_mode from public.woocommerce_connections where organization_id='${a}';`))).toBe("sync");
+  expect(lastLine(sql(`select public.fn_claim_woocommerce('${b}',now() + interval '10 minutes')::text;`))).toBe("false");
+  expect(lastLine(sql(`select public.fn_claim_woocommerce('${a}',now() + interval '10 minutes')::text;`))).toBe("true");
+});

@@ -9,7 +9,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const requestId = randomUUID(); const { token } = await params;
   if (!z.string().uuid().safeParse(token).success) return fail("unauthorized", "Invalid webhook", 401, { requestId });
   const db = createAdminClient();
-  const { data } = await db.from("woocommerce_connections").select("organization_id,webhook_enc").eq("id", token).eq("enabled", true).maybeSingle();
+  const { data } = await db.from("woocommerce_connections").select("organization_id,webhook_enc,catalog_mode").eq("id", token).eq("enabled", true).maybeSingle();
   if (!data) return fail("unauthorized", "Invalid webhook", 401, { requestId });
   const reader = req.body?.getReader(); if (!reader) return fail("validation_failed", "Empty body", 422, { requestId });
   const chunks: Uint8Array[] = []; let size = 0;
@@ -21,6 +21,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   const signature = req.headers.get("x-wc-webhook-signature") ?? "";
   if (!secret || !timingSafeStringEqual(signature, createHmac("sha256", secret).update(Buffer.concat(chunks)).digest("base64")))
     return fail("unauthorized", "Invalid signature", 401, { requestId });
+  if (data.catalog_mode === "live") return ok({ accepted: true }, { requestId });
   const { error } = await db.from("woocommerce_connections").update({ next_run_at: new Date().toISOString() }).eq("organization_id", data.organization_id);
   return error ? fail("internal_error", "Queue unavailable", 500, { requestId }) : ok({ accepted: true }, { requestId });
 }

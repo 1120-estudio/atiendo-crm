@@ -30,6 +30,7 @@ import { sendWithLedger, pgSendLedger, type SendOutcome } from './send-ledger';
 export type { SendOutcome, SendLedgerStatus } from './send-ledger';
 
 import { ApiError } from '@/lib/api/types';
+import { audit } from '@/lib/audit';
 import { sendMessageHandler } from '@/app/api/v1/messages/_handler';
 import type { Message } from '@/lib/types/messaging';
 
@@ -64,7 +65,7 @@ export interface SendMessageInput {
    */
   template?: { name: string; language: string; values: Record<string, string> };
   /** Presente = imagem da pasta da conversa em `whatsapp-media`; `body` é a legenda. */
-  media?: { storagePath: string; mime: string; catalogProductCode?: string };
+  media?: { storagePath: string; mime: string; catalogProductCode?: string; commercialAssetId?: string };
 }
 
 /**
@@ -87,7 +88,8 @@ export function corpoDoEnvio(
         }
       : input.media
         ? {
-            type: 'image' as const,
+            type: input.media.mime.startsWith('video/') ? 'video' as const :
+              input.media.mime.startsWith('image/') ? 'image' as const : 'document' as const,
             media_storage_path: input.media.storagePath,
             media_mime: input.media.mime,
           }
@@ -97,6 +99,7 @@ export function corpoDoEnvio(
     metadata: {
       idempotency_key: idempotencyKey,
       ...(input.media?.catalogProductCode ? { catalog_product_code: input.media.catalogProductCode } : {}),
+      ...(input.media?.commercialAssetId ? { commercial_asset_id: input.media.commercialAssetId } : {}),
     },
   };
 }
@@ -197,6 +200,20 @@ export async function sendTurnMessage(
       throw new CrmTransportError(`handler de envio indisponível: ${msg.slice(0, 120)}`);
     }
 
+    // A biblioteca registra a entrega apenas quando o handler persistiu um
+    // recibo do MESMO anexo. Queued, failed e replay não emitem este evento.
+    const arquivoId = input.media?.commercialAssetId;
+    if (arquivoId && message.metadata?.commercial_asset_id === arquivoId &&
+        ['sent','delivered','read'].includes(message.status)) {
+      await audit({
+        action: 'commercial_asset.sent',
+        organizationId: input.tenantId,
+        resourceType: 'commercial_assets',
+        resourceId: arquivoId,
+        requestId: idempotencyKey,
+        metadata: { message_id: message.id, conversation_id: input.conversationId, status: message.status },
+      });
+    }
     return message;
   });
 }

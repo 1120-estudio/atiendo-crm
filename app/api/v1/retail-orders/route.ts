@@ -4,6 +4,7 @@ import { nomeDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { fail, ok } from "@/lib/api/wrappers";
 import { createClient } from "@/lib/supabase/server";
+import { discardLiveRetailQuote, LiveRetailProductError, lookupLiveRetailProduct, prepareLiveRetailQuote } from "@/lib/retail-orders/live-quote";
 import { costaRicaToday, localRange, retailCommand, retailQuery, type RetailOrder } from "@/lib/retail-orders/model";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,10 @@ export async function GET(req: Request) {
   }
   if (q.view === "catalog") {
     if (!q.sku) return fail("invalid_input", t("Informe o código exato."), 400);
+    try {
+      const live = await lookupLiveRetailProduct(org, q.sku);
+      if (live.live) return live.product ? ok(live.product) : fail("not_found", t("Não há produto ativo com esse código."), 404);
+    } catch { return error(t); }
     const { data, error: dbError } = await db.from("catalog_products")
       .select("codigo,nome,preco_cents").eq("organization_id", org).eq("codigo", q.sku)
       .eq("moeda", "CRC").eq("ativo", true).or("woo_disponivel.is.null,woo_disponivel.eq.true").gt("preco_cents", 0).maybeSingle();
@@ -90,6 +95,7 @@ export async function GET(req: Request) {
 }
 
 const reasons: Record<string, string> = {
+  live_quote_required: "Confira o catálogo ao vivo e tente novamente.",
   invalid_product: "Confira o código, a variação, o preço em colones e o estoque.",
   duplicate_product: "Junte as unidades do mesmo código em uma só linha.",
   invalid_receipt: "O comprovante deve ser uma imagem ou documento desta conversa.",
@@ -115,9 +121,26 @@ export async function POST(req: Request) {
   const { action, request_id, ...p_payload } = parsed.data;
   const org = role.org.orgId;
   const db = await createClient();
-  const { data: id, error: dbError } = await db.rpc("fn_retail_order_command", {
+  const execute = () => db.rpc("fn_retail_order_command", {
     p_org: org, p_request: request_id, p_action: action, p_payload,
   });
+  // Check permissions, conversation scope and idempotent replay in the
+  // original authenticated command before consulting any external product.
+  let result = await execute();
+  if (parsed.data.action === "create" && result.error?.message === "live_quote_required") {
+    try {
+      await prepareLiveRetailQuote(org, role.user.id, request_id, parsed.data.items);
+      result = await execute();
+    } catch (cause) {
+      if (cause instanceof LiveRetailProductError) {
+        return fail(cause.message, t(reasons[cause.message] ?? "Confira o código, a variação, o preço em colones e o estoque."), 422);
+      }
+      return error(t);
+    } finally {
+      await discardLiveRetailQuote(org, role.user.id, request_id).catch(() => undefined);
+    }
+  }
+  const { data: id, error: dbError } = result;
   if (dbError) {
     const isReceipt = dbError.message.includes("retail_orders_receipt_unique");
     const reason = dbError.code === "23505" ? (isReceipt ? "receipt_already_used" : "invalid_invoice") : dbError.message;

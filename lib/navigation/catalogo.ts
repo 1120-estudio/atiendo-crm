@@ -299,6 +299,15 @@ export const NAV_CATALOG = [
     // Inbox e o funil, que continuam no menu.
   },
   {
+    href: "/app/commercial-assets",
+    label: "Arquivos comerciais",
+    description: "Gerencie os catálogos, imagens QR, fichas técnicas e vídeos que o agente pode enviar.",
+    icon: "FileText",
+    group: "crm",
+    section: "Preparar a venda",
+    minRole: "manager",
+  },
+  {
     // A promessa que o comentário da Agenda fazia desde que ela nasceu. Aqui se
     // decide O QUE se pode marcar, quanto dura e quem atende — e é isto que a
     // tela de marcar e o agente de IA oferecem ao cliente.

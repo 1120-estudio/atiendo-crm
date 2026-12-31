@@ -75,6 +75,8 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  { tabela: "retail_order_live_quotes", razao: "tests/invariants/retail-orders-live-quote.test.ts — nega leitura JWT local e de outro tenant, escrita direta, reutilização e consumo por outro ator." },
+  { tabela: "commercial_assets", razao: "tests/invariants/commercial-assets.test.ts — JWT de ambos os tenants não pode ler ou gravar a biblioteca; service role exige org e ativo na preparação do envio." },
   { tabela: "woocommerce_connections", razao: "tests/invariants/woocommerce-secrets.test.ts — authenticated com JWT dos dois tenants não pode ler segredos de nenhuma organização; ACL, RLS e RPC server-only verificadas." },
   { tabela: "golden_candidates", razao: "tests/invariants/golden-candidates.test.ts — dois tenants reais por JWT (agent): leitura positiva local e ZERO do vizinho nos dois sentidos, a tabela inteira sem filtro igual à própria, anon recusado, e insert/update/delete de authenticated sem efeito (só o servidor grava)." },
   { tabela: "jev_observacoes", razao: "tests/invariants/jev-observacoes.test.ts — dois tenants reais por JWT (agent): leitura positiva local e ZERO do vizinho nos dois sentidos, a tabela inteira sem filtro igual à própria, anon recusado, e insert/update/delete de authenticated sem efeito (só o servidor grava)." },

@@ -33,7 +33,8 @@ describe("send_message leva a foto do produto", () => {
     expect(corpoDoSend).toContain("code: 'foto_sem_anexo'");
     expect(corpoDoSend).toContain("pedidoCliente: mensagemDoJob");
     expect(corpoDoSend).toContain("await resolverCodigoFotoNoPedido(pool, tenantId, mensagemDoJob)");
-    expect(corpoDoSend).toContain("codigo: codigoParaFoto");
+    expect(corpoDoSend).toContain("await prepararProduto(codigoParaFoto)");
+    expect(corpoDoSend).toContain("prepararMidiasWooLive(pool,");
   });
   it("o modelo enxerga o campo produto_codigo, opcional", () => {
     const schema = AGENT_TOOL_DEFS.send_message.inputSchema;
