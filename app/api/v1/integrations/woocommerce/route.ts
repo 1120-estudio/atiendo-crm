@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
   if (current.error) return fail("internal_error", "No se pudo leer la conexión.", 500, { requestId });
   if (current.data && current.data.url !== url) return fail("conflict", "Esta empresa ya tiene otra tienda vinculada. Debes revisar los productos antes de cambiarla.", 409, { requestId });
   if (current.data && p.catalog_mode && current.data.catalog_mode !== p.catalog_mode)
-    return fail("conflict", "Cambia el modo de la conexión existente antes de reconectar.", 409, { requestId });
+    return fail("conflict", "Altere o modo da conexão existente antes de reconectar.", 409, { requestId });
   const catalogMode = current.data?.catalog_mode ?? p.catalog_mode ?? "live";
   try {
     const auth = `Basic ${Buffer.from(`${p.consumer_key}:${p.consumer_secret}`).toString("base64")}`;
@@ -66,7 +66,7 @@ export async function PATCH(req: NextRequest) {
   if (p.data.catalog_mode) query = query.or(`lease_until.is.null,lease_until.lt.${new Date().toISOString()}`);
   const { data, error } = await query.select("catalog_mode,enabled").maybeSingle();
   if (error) return fail("internal_error", "No se pudo cambiar la conexión.", 500, { requestId });
-  if (!data) return fail("conflict", "No existe conexión o todavía hay una sincronización en curso.", 409, { requestId });
+  if (!data) return fail("conflict", "Não existe conexão ou ainda há uma sincronização em andamento.", 409, { requestId });
   await audit({ organizationId: a.org.orgId, actorUserId: a.user.id, action: "woocommerce.state_changed", resourceType: "woocommerce_connections", requestId });
   return ok(data, { requestId });
 }

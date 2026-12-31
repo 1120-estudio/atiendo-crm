@@ -63,11 +63,11 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
     }
     return <main className="mx-auto max-w-5xl space-y-4 p-6">
       <h1 className="text-2xl font-semibold">{t("Produtos")} · WooCommerce</h1>
-      <p>{t("Catálogo en vivo: los productos se administran en WooCommerce. No se guardan copias en Orbit.")}</p>
+      <p>{t("Catálogo ao vivo: os produtos são administrados no WooCommerce. Não são armazenadas cópias no Orbit.")}</p>
       {podeEditar && <ConexaoWooCommerce />}
-      {!live.enabled && <p role="status">{t("Conexión pausada. No se confirmarán precios ni disponibilidad.")}</p>}
+      {!live.enabled && <p role="status">{t("Conexão pausada. Preços e disponibilidade não serão confirmados.")}</p>}
       <form action="/app/products" method="get" className="flex flex-wrap items-end gap-2">
-        <label className="min-w-60 flex-1">{t("Buscar en WooCommerce")}<input name="q" defaultValue={busca || ""} required minLength={2} className="block w-full rounded-md border p-2" /></label>
+        <label className="min-w-60 flex-1">{t("Buscar no WooCommerce")}<input name="q" defaultValue={busca || ""} required minLength={2} className="block w-full rounded-md border p-2" /></label>
         <button className="rounded-md border px-4 py-2" type="submit">{t("Buscar")}</button>
       </form>
       {resultado && <>
@@ -75,8 +75,8 @@ export default async function ProdutosPage({ searchParams }: { searchParams: Pro
         <ul className="divide-y rounded-lg border">
           {resultado.produtos.map(p => <li key={p.codigo} className="space-y-1 p-4">
             <p className="font-medium">{p.nome} {p.sku ? `· ${p.sku}` : ""}</p>
-            <p>{p.preco} · {p.disponivel ? t("Disponible") : t("No disponible")}</p>
-            {p.fotos || p.videos ? <p className="text-sm">{p.fotos ?? 0} {t("Fotos")} · {p.videos ?? 0} {t("Videos")}</p> : null}
+            <p>{p.preco} · {p.disponivel ? t("Disponível") : t("Indisponível")}</p>
+            {p.fotos || p.videos ? <p className="text-sm">{p.fotos ?? 0} {t("Fotos")} · {p.videos ?? 0} {t("Vídeos")}</p> : null}
           </li>)}
         </ul>
       </>}

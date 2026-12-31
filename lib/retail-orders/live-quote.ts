@@ -1,4 +1,6 @@
-import "server-only";
+// Node-only: shared by Next server routes and standalone tsx workers.
+// The node:* dependencies (direct or transitive) prevent client bundling;
+// Next's special server-only marker is not loadable by the standalone worker.
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { abrirWooLive, conexaoWooLive, obterWooLivePorReferencia } from "@/lib/woocommerce/live";

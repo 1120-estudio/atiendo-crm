@@ -1,8 +1,14 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), sign: vi.fn() }));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ storage: { from: () => ({ createSignedUrls: mocks.sign }) } }) }));
+const mocks = vi.hoisted(() => ({ from: vi.fn(), sign: vi.fn(), connectionEq: vi.fn() }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (table: string) => {
+    if (table !== "woocommerce_connections") throw new Error("unexpected privileged table read");
+    return { select: () => ({ eq: (key: string, value: string) => {
+      mocks.connectionEq(key, value);
+      return { maybeSingle: async () => ({ data: null, error: null }) };
+    } }) };
+  }, storage: { from: () => ({ createSignedUrls: mocks.sign }) } }) }));
 vi.mock("@/lib/auth/server", () => ({
   requireAuth: async () => ({ idioma: "es" }),
   resolveActiveOrg: async () => ({ orgId: "org-loja", role: "viewer" }),
@@ -45,6 +51,7 @@ describe("busca em Produtos", () => {
     render(await ProdutosPage({ searchParams: Promise.resolve({ q: "sf340-v3658" }) }));
     expect(screen.getByTestId("resultado")).toHaveAttribute("data-busca", "sf340-v3658");
     expect(screen.getByTestId("resultado")).toHaveTextContent("SF340-V3657,SF340-V3658");
+    expect(mocks.connectionEq).toHaveBeenCalledWith("organization_id", "org-loja");
     expect(eq.mock.calls).toEqual(Array.from({ length: 3 }, () => ["organization_id", "org-loja"]));
     expect(or).toHaveBeenCalledExactlyOnceWith("and(origem.eq.woocommerce,woo_parent_id.in.(3656))");
     expect(select.mock.calls[0]?.[0]).toContain("woo_parent_sku");

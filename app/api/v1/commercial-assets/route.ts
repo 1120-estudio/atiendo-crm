@@ -21,7 +21,7 @@ export async function GET(): Promise<Response> {
   if (!authz.ok) return authz.response;
   const { data, error } = await createAdminClient().from("commercial_assets").select(COLUNAS_ARQUIVO)
     .eq("organization_id", authz.org.orgId).order("created_at", { ascending: false }).limit(500);
-  if (error) return fail("internal_error", "No se pudo cargar la biblioteca.", 500, { requestId });
+  if (error) return fail("internal_error", "Não foi possível carregar a biblioteca.", 500, { requestId });
   return ok(data ?? [], { requestId });
 }
 
@@ -61,21 +61,21 @@ export async function POST(req: NextRequest): Promise<Response> {
   const admin = createAdminClient();
   // Keep search and list complete for this small library; bound storage abuse.
   const { count, error: countErr } = await admin.from("commercial_assets").select("id", { count: "exact", head: true }).eq("organization_id", org);
-  if (countErr || count === null) return fail("internal_error", "No se pudo verificar la biblioteca.", 500, { requestId });
-  if (count >= 500) return fail("conflict", "La biblioteca admite hasta 500 archivos por empresa.", 409, { requestId });
+  if (countErr || count === null) return fail("internal_error", "Não foi possível verificar a biblioteca.", 500, { requestId });
+  if (count >= 500) return fail("conflict", "A biblioteca permite até 500 arquivos por empresa.", 409, { requestId });
   const id = randomUUID();
   const nome = nomeSeguro(file.name, mime);
   const path = caminhoArquivo(org, id, nome, mime);
-  if (!path) return fail("internal_error", "No se pudo preparar el archivo.", 500, { requestId });
+  if (!path) return fail("internal_error", "Não foi possível preparar o arquivo.", 500, { requestId });
   const bucket = admin.storage.from(BUCKET_ARQUIVOS_COMERCIAIS);
   const { error: uploadError } = await bucket.upload(path, bytes, { contentType: mime, upsert: false });
-  if (uploadError) return fail("internal_error", "No se pudo guardar el archivo.", 500, { requestId });
+  if (uploadError) return fail("internal_error", "Não foi possível salvar o arquivo.", 500, { requestId });
   const { data, error } = await admin.from("commercial_assets").insert({
     ...meta.data, id, organization_id: org, mime, nome_arquivo: nome, size_bytes: file.size, ativo: false,
   }).select(COLUNAS_ARQUIVO).single();
   if (error || !data) {
     await bucket.remove([path]);
-    return fail("internal_error", "No se pudo registrar el archivo.", 500, { requestId });
+    return fail("internal_error", "Não foi possível registrar o arquivo.", 500, { requestId });
   }
   await audit({ organizationId: org, actorUserId: authz.user.id, action: "commercial_asset.created",
     resourceType: "commercial_assets", resourceId: id, requestId });
